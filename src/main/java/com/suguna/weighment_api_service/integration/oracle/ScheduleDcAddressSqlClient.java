@@ -81,6 +81,7 @@ public class ScheduleDcAddressSqlClient {
     private final OracleErpProperties erpProperties;
     private final RetailOrderLineSqlSupport retailOrderSql;
     private final ConcurrentHashMap<String, Optional<String>> registeredOfficeCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Optional<PartyAddress>> branchAddressCache = new ConcurrentHashMap<>();
 
     public ScheduleDcAddressSqlClient(
             JdbcTemplate jdbcTemplate, OracleErpProperties erpProperties, RetailOrderLineSqlSupport retailOrderSql) {
@@ -95,6 +96,11 @@ public class ScheduleDcAddressSqlClient {
         }
         String id = branchId == null ? "" : branchId.trim();
         String code = branchCode == null ? "" : branchCode.trim();
+        String cacheKey = id + "|" + code;
+        return branchAddressCache.computeIfAbsent(cacheKey, key -> loadBranchAddress(id, code));
+    }
+
+    private Optional<PartyAddress> loadBranchAddress(String id, String code) {
         try {
             return firstNonEmpty(queryBranchAddress(BRANCH_ADDRESS_SQL_NO_GST, false, id, code));
         } catch (DataAccessException ex) {

@@ -31,7 +31,7 @@ public class OracleBirdsLiftingScheduleRepository implements ScheduleRepository 
     }
 
     @Override
-    public List<LiftingSchedule> findCompletedByVehicleNo(String compactVehicleNo, ScheduleListFilter listFilter) {
+    public List<LiftingSchedule> findByVehicleNo(String compactVehicleNo, ScheduleListFilter listFilter) {
         return scheduleSqlClient.listSchedulesByVehicle(compactVehicleNo, listFilter);
     }
 
@@ -53,6 +53,16 @@ public class OracleBirdsLiftingScheduleRepository implements ScheduleRepository 
     @Override
     public Optional<LiftingSchedule> findForActionByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo) {
         return Optional.ofNullable(scheduleSqlClient.getScheduleForActionByVehicle(compactVehicleNo, scheduleId));
+    }
+
+    @Override
+    public Optional<LiftingSchedule> findForDcByScheduleIdAndSupervisorId(String scheduleId, String supervisorId) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleForDc(supervisorId, scheduleId));
+    }
+
+    @Override
+    public Optional<LiftingSchedule> findForDcByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleForDcByVehicle(compactVehicleNo, scheduleId));
     }
 
     @Override

@@ -16,7 +16,9 @@ import com.suguna.weighment_api_service.exception.ApiException;
 import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.exception.ConflictException;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDeliveryDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailDto;
+import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.integration.oracle.ScheduleOtpSqlClient;
 import com.suguna.weighment_api_service.mapper.ScheduleMapper;
 import com.suguna.weighment_api_service.repository.ScheduleRepository;
@@ -27,10 +29,21 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 @Service
 public class ScheduleService {
+
+    private static final Executor DETAIL_IO = Executors.newFixedThreadPool(4, runnable -> {
+        Thread thread = new Thread(runnable, "schedule-detail");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final ScheduleRepository scheduleRepository;
     private final ScheduleRetailEnrichmentService retailEnrichmentService;
@@ -73,7 +86,7 @@ public class ScheduleService {
         List<LiftingSchedule> schedules;
         if (supervisor.isDriver()) {
             String plate = requireDriverVehicleNo(supervisor);
-            schedules = scheduleRepository.findCompletedByVehicleNo(plate, listFilter);
+            schedules = scheduleRepository.findByVehicleNo(plate, listFilter);
         } else {
             schedules = scheduleRepository.findBySupervisorIdAndStatusIn(
                     supervisorCode, statusFilter.statuses(), listFilter, statusFilter.isIncludeAll());
@@ -118,15 +131,20 @@ public class ScheduleService {
                         ? schedule.getSupervisorId()
                         : supervisor.getSupervisor().getCode();
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
-        var deliveries = retailEnrichmentService.loadDetailDeliveries(liftingSupervisor, schedule);
+        CompletableFuture<List<ScheduleDeliveryDto>> deliveriesF = CompletableFuture.supplyAsync(
+                () -> retailEnrichmentService.loadDetailDeliveries(liftingSupervisor, schedule), DETAIL_IO);
+        CompletableFuture<Optional<ScheduleOtpSqlClient.ScheduleOtpRow>> otpF = CompletableFuture.supplyAsync(
+                () -> scheduleOtpSqlClient.findOtpContext(liftingSupervisor, schedule.getScheduleId()),
+                DETAIL_IO);
+        CompletableFuture<WeighmentDcResponse> dcF = CompletableFuture.supplyAsync(
+                () -> scheduleDcDocumentService.getLiftingDc(supervisor, schedule), DETAIL_IO);
+        List<ScheduleDeliveryDto> deliveries = join(deliveriesF);
         String deliveryStatus = resolveScheduleDeliveryStatus(
                 schedule, saleType, retailEnrichmentService.resolveDeliveryStatus(deliveries, saleType));
         ScheduleDetailDto detail = ScheduleMapper.toDetail(
                 schedule, saleType, deliveries, deliveryStatus, supervisor.getSupervisor());
-        scheduleOtpSqlClient
-                .findOtpContext(liftingSupervisor, schedule.getScheduleId())
-                .ifPresent(row -> detail.setOtp(
-                        ScheduleMapper.toOtpDetail(row, schedule, saleType, scheduleWorkflowService)));
+        join(otpF).ifPresent(row -> detail.setOtp(
+                ScheduleMapper.toOtpDetail(row, schedule, saleType, scheduleWorkflowService)));
         if (detail.getOtp() == null && "RETAIL".equals(saleType)) {
             detail.setOtp(ScheduleMapper.emptyOtpDetail(schedule, saleType, scheduleWorkflowService));
         }
@@ -134,7 +152,7 @@ public class ScheduleService {
                 supervisor.isDriver()
                         ? scheduleWorkflowService.resolveForDriver()
                         : scheduleWorkflowService.resolveForSaleType(saleType));
-        detail.setDc(scheduleDcDocumentService.getLiftingDc(supervisor, schedule));
+        detail.setDc(join(dcF));
         return ScheduleDetailResponse.success(detail);
     }
 
@@ -266,5 +284,17 @@ public class ScheduleService {
         }
         ScheduleStatus status = schedule.getStatus();
         return status == ScheduleStatus.IN_PROGRESS || status == ScheduleStatus.COMPLETED;
+    }
+
+    private static <T> T join(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw ex;
+        }
     }
 }

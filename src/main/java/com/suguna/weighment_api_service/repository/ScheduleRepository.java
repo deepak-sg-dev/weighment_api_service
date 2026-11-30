@@ -18,7 +18,7 @@ public interface ScheduleRepository {
             ScheduleListFilter listFilter,
             boolean includeAllStatuses);
 
-    List<LiftingSchedule> findCompletedByVehicleNo(String compactVehicleNo, ScheduleListFilter listFilter);
+    List<LiftingSchedule> findByVehicleNo(String compactVehicleNo, ScheduleListFilter listFilter);
 
     Optional<LiftingSchedule> findByScheduleIdAndSupervisorId(String scheduleId, String supervisorId);
 
@@ -28,6 +28,11 @@ public interface ScheduleRepository {
     Optional<LiftingSchedule> findForActionByScheduleIdAndSupervisorId(String scheduleId, String supervisorId);
 
     Optional<LiftingSchedule> findForActionByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo);
+
+    /** DC print: farmer/customer columns, no GPS view / weighment vehicle subqueries. */
+    Optional<LiftingSchedule> findForDcByScheduleIdAndSupervisorId(String scheduleId, String supervisorId);
+
+    Optional<LiftingSchedule> findForDcByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo);
 
     LiftingSchedule save(LiftingSchedule schedule);
 

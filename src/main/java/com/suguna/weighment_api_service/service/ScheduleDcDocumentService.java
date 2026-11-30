@@ -28,14 +28,26 @@ import com.suguna.weighment_api_service.util.DcItemCodeSupport;
 import com.suguna.weighment_api_service.util.RegisteredOfficeAddressSupport;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import com.suguna.weighment_api_service.util.WeighmentSubmitKeys;
+import com.suguna.weighment_api_service.integration.oracle.ItemGstSqlClient.ItemGstInfo;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ScheduleDcDocumentService {
+
+    private static final Executor DC_IO = Executors.newFixedThreadPool(6, runnable -> {
+        Thread thread = new Thread(runnable, "dc-oracle");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final ScheduleAccessService scheduleAccessService;
     private final ScheduleRetailEnrichmentService retailEnrichmentService;
@@ -63,18 +75,30 @@ public class ScheduleDcDocumentService {
     }
 
     public WeighmentDcResponse getLiftingDc(AuthenticatedSupervisor session, String scheduleId) {
-        return getLiftingDc(session, scheduleAccessService.requireLifting(session, scheduleId));
+        return getLiftingDc(session, scheduleAccessService.requireLiftingForDc(session, scheduleId));
     }
 
     /** Same lifting DC as {@link #getLiftingDc(AuthenticatedSupervisor, String)} when the schedule is already loaded. */
     public WeighmentDcResponse getLiftingDc(AuthenticatedSupervisor session, LiftingSchedule schedule) {
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
-        SubmissionHeaderSnapshot header = transactionSqlClient
-                .findSubmissionHeader(schedule.getScheduleId(), liftingSupervisorCode(session, schedule))
-                .orElse(null);
-        List<StoredWeighmentDetailLine> stored =
-                weighmentDetailSqlClient.listLiftingCompleteLines(WeighmentSubmitKeys.transactionKey(schedule.getScheduleId()));
-        return buildDc(session, schedule, saleType, WeighmentDcResponse.TYPE_LIFTING, null, null, header, stored);
+        String supervisorCode = liftingSupervisorCode(session, schedule);
+        CompletableFuture<Optional<SubmissionHeaderSnapshot>> headerF = CompletableFuture.supplyAsync(
+                () -> transactionSqlClient.findSubmissionHeader(schedule.getScheduleId(), supervisorCode), DC_IO);
+        CompletableFuture<List<StoredWeighmentDetailLine>> linesF = CompletableFuture.supplyAsync(
+                () -> weighmentDetailSqlClient.listLiftingCompleteLines(
+                        WeighmentSubmitKeys.transactionKey(schedule.getScheduleId())),
+                DC_IO);
+        CompletableFuture<DcLookups> lookupsF = loadPrintLookups(schedule);
+        return buildDc(
+                session,
+                schedule,
+                saleType,
+                WeighmentDcResponse.TYPE_LIFTING,
+                null,
+                null,
+                join(headerF).orElse(null),
+                join(linesF),
+                join(lookupsF));
     }
 
     public WeighmentDcResponse getDeliveryDc(
@@ -82,25 +106,59 @@ public class ScheduleDcDocumentService {
         if (orderId == null || orderId.isBlank()) {
             throw new BadRequestException("orderId is required");
         }
-        LiftingSchedule schedule = scheduleAccessService.requireLifting(session, scheduleId);
+        LiftingSchedule schedule = scheduleAccessService.requireLiftingForDc(session, scheduleId);
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
         if (!"RETAIL".equals(saleType)) {
             throw new BadRequestException("Delivery DC is only available for retail schedules");
         }
         String liftingSupervisor = liftingSupervisorCode(session, schedule);
-        ScheduleDeliveryDto shop = retailEnrichmentService.loadOneDelivery(liftingSupervisor, schedule, orderId);
+        CompletableFuture<ScheduleDeliveryDto> shopF = CompletableFuture.supplyAsync(
+                () -> retailEnrichmentService.loadOneDelivery(liftingSupervisor, schedule, orderId), DC_IO);
+        CompletableFuture<DcLookups> lookupsF = loadPrintLookups(schedule);
+        ScheduleDeliveryDto shop = join(shopF);
         if (shop == null) {
             throw new ResourceNotFoundException(
                     "Delivery order not found: " + orderId.trim() + " on schedule "
                             + ScheduleIdSupport.normalize(schedule.getScheduleId()));
         }
-        SubmissionHeaderSnapshot header = transactionSqlClient
-                .findDeliverySubmissionHeader(schedule.getScheduleId(), shop.getDeliveryId())
-                .orElse(null);
-        List<StoredWeighmentDetailLine> stored = weighmentDetailSqlClient.listDeliveryCompleteLines(
-                WeighmentSubmitKeys.deliveryTransactionKey(schedule.getScheduleId(), shop.getDeliveryId()));
+        CompletableFuture<Optional<SubmissionHeaderSnapshot>> headerF = CompletableFuture.supplyAsync(
+                () -> transactionSqlClient.findDeliverySubmissionHeader(
+                        schedule.getScheduleId(), shop.getDeliveryId()),
+                DC_IO);
+        CompletableFuture<List<StoredWeighmentDetailLine>> linesF = CompletableFuture.supplyAsync(
+                () -> weighmentDetailSqlClient.listDeliveryCompleteLines(
+                        WeighmentSubmitKeys.deliveryTransactionKey(
+                                schedule.getScheduleId(), shop.getDeliveryId())),
+                DC_IO);
         return buildDc(
-                session, schedule, saleType, WeighmentDcResponse.TYPE_DELIVERY, shop, shop.getDeliveryId(), header, stored);
+                session,
+                schedule,
+                saleType,
+                WeighmentDcResponse.TYPE_DELIVERY,
+                shop,
+                shop.getDeliveryId(),
+                join(headerF).orElse(null),
+                join(linesF),
+                join(lookupsF));
+    }
+
+    private CompletableFuture<DcLookups> loadPrintLookups(LiftingSchedule schedule) {
+        String itemCode = DcItemCodeSupport.resolveSegment1(schedule, erpProperties);
+        Long organizationId = DcItemCodeSupport.parseOrganizationId(schedule.getBranchId());
+        String breed = firstNonBlank(schedule.getProductName(), schedule.getOperationType());
+        CompletableFuture<Optional<PartyAddress>> branchF = CompletableFuture.supplyAsync(
+                () -> scheduleDcAddressSqlClient.findBranchAddress(
+                        schedule.getBranchId(), schedule.getBranchCode()),
+                DC_IO);
+        CompletableFuture<Optional<String>> officeF = CompletableFuture.supplyAsync(
+                () -> scheduleDcAddressSqlClient.findRegisteredOffice(
+                        schedule.getBranchId(), schedule.getBranchCode()),
+                DC_IO);
+        CompletableFuture<Optional<ItemGstInfo>> gstF = CompletableFuture.supplyAsync(
+                () -> itemGstRepository.find(itemCode, organizationId, schedule.getBranchCode(), breed),
+                DC_IO);
+        return CompletableFuture.allOf(branchF, officeF, gstF)
+                .thenApply(ignored -> new DcLookups(join(branchF), join(officeF), join(gstF)));
     }
 
     private WeighmentDcResponse buildDc(
@@ -111,21 +169,31 @@ public class ScheduleDcDocumentService {
             ScheduleDeliveryDto shop,
             String deliveryId,
             SubmissionHeaderSnapshot header,
-            List<StoredWeighmentDetailLine> stored) {
+            List<StoredWeighmentDetailLine> stored,
+            DcLookups lookups) {
         ScheduleBranchDto branch = ScheduleMapper.toBranch(schedule, session.getSupervisor());
         ScheduleCustomerDto customer = ScheduleMapper.toCustomer(schedule);
-        var branchAddress = scheduleDcAddressSqlClient.findBranchAddress(
-                schedule.getBranchId(), schedule.getBranchCode());
-        branchAddress.ifPresent(address -> ScheduleMapper.applyBranchAddress(branch, address));
-        if (customer.getCode() != null) {
-            scheduleDcAddressSqlClient
-                    .findIndentCustomerAddress(customer.getCode(), customer.getLocation())
-                    .ifPresent(address -> ScheduleMapper.applyCustomerAddress(customer, address));
+        lookups.branchAddress.ifPresent(address -> ScheduleMapper.applyBranchAddress(branch, address));
+        if (customer.getAddress() == null) {
+            customer.setAddress(customer.getLocation());
         }
 
         ScheduleDcDocumentDto print = ScheduleMapper.toDcDocument(schedule);
-        applyItemGst(print, schedule);
-        applyRegisteredOffice(print, schedule, branchAddress.map(PartyAddress::regionCode).orElse(null));
+        lookups.gst.ifPresent(info -> {
+            if (info.hsnCode() != null) {
+                print.setHsnCode(info.hsnCode());
+            }
+            if (info.taxCode() != null) {
+                print.setTaxCode(info.taxCode());
+            }
+        });
+        lookups.registeredOffice
+                .map(RegisteredOfficeAddressSupport::parse)
+                .ifPresent(office -> ScheduleMapper.applyRegisteredOffice(print, office));
+        String regionCode = lookups.branchAddress.map(PartyAddress::regionCode).orElse(null);
+        if (regionCode != null && !regionCode.isBlank()) {
+            ScheduleMapper.applyDcRegionCompany(print, regionCode, print.getCompany());
+        }
         if (customer.getGstNo() != null) {
             print.setTraderGstNo(customer.getGstNo());
         }
@@ -172,32 +240,6 @@ public class ScheduleDcDocumentService {
                     header != null && header.orderedQty() != null ? header.orderedQty() : shop.getQuantityKg());
         }
         return builder.build();
-    }
-
-    private void applyItemGst(ScheduleDcDocumentDto print, LiftingSchedule schedule) {
-        String itemCode = DcItemCodeSupport.resolveSegment1(schedule, erpProperties);
-        Long organizationId = DcItemCodeSupport.parseOrganizationId(schedule.getBranchId());
-        String breed = firstNonBlank(schedule.getProductName(), schedule.getOperationType());
-        itemGstRepository
-                .find(itemCode, organizationId, schedule.getBranchCode(), breed)
-                .ifPresent(info -> {
-                    if (info.hsnCode() != null) {
-                        print.setHsnCode(info.hsnCode());
-                    }
-                    if (info.taxCode() != null) {
-                        print.setTaxCode(info.taxCode());
-                    }
-                });
-    }
-
-    private void applyRegisteredOffice(ScheduleDcDocumentDto print, LiftingSchedule schedule, String regionCode) {
-        scheduleDcAddressSqlClient
-                .findRegisteredOffice(schedule.getBranchId(), schedule.getBranchCode())
-                .map(RegisteredOfficeAddressSupport::parse)
-                .ifPresent(office -> ScheduleMapper.applyRegisteredOffice(print, office));
-        if (regionCode != null && !regionCode.isBlank()) {
-            ScheduleMapper.applyDcRegionCompany(print, regionCode, print.getCompany());
-        }
     }
 
     private static ScheduleCustomerDto toDeliveryCustomer(ScheduleDeliveryDto shop) {
@@ -325,4 +367,21 @@ public class ScheduleDcDocumentService {
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
     }
+
+    private static <T> T join(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw ex;
+        }
+    }
+
+    private record DcLookups(
+            Optional<PartyAddress> branchAddress,
+            Optional<String> registeredOffice,
+            Optional<ItemGstInfo> gst) {}
 }

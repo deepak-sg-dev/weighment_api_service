@@ -52,6 +52,24 @@ public class ScheduleAccessService {
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + normalized));
     }
 
+    /** Same access as {@link #requireLifting} without GPS view or weighment vehicle subqueries. */
+    public LiftingSchedule requireLiftingForDc(AuthenticatedSupervisor session, String scheduleId) {
+        String normalized = requireScheduleId(scheduleId);
+        if (session.isDriver()) {
+            String plate = VehicleRegistrationSupport.normalizeOrNull(session.getVehicleNo());
+            if (plate == null) {
+                throw new ApiException(ErrorCode.BAD_REQUEST, "Driver token is missing vehicleNo. Login again.");
+            }
+            return scheduleRepository
+                    .findForDcByScheduleIdAndVehicleNo(normalized, plate)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Schedule not found with id: " + normalized + " for vehicle " + plate));
+        }
+        return scheduleRepository
+                .findForDcByScheduleIdAndSupervisorId(normalized, session.getSupervisor().getCode())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + normalized));
+    }
+
     public LiftingSchedule requireLiftingForAction(AuthenticatedSupervisor session, String scheduleId) {
         String normalized = requireScheduleId(scheduleId);
         if (session.isDriver()) {
