@@ -1,13 +1,7 @@
 package com.suguna.weighment_api_service.admin.services.impl;
 
 import com.lowagie.text.Document;
-import com.lowagie.text.Element;
 import com.lowagie.text.PageSize;
-import com.lowagie.text.pdf.PdfPCell;
-import com.lowagie.text.pdf.PdfPTable;
-import com.lowagie.text.pdf.PdfWriter;
-
-import com.lowagie.text.*;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -42,7 +36,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -69,9 +62,14 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             throw new IllegalArgumentException("fromDate cannot be after toDate");
         }
 
+        long t0 = System.currentTimeMillis();
+
         // 1. Fetch base schedule entities using indexed specification
         List<BirdsLiftingOrderEntity_1> schedules =
                 scheduleRepo.findAll(ReportScheduleSpecification_1.withFilters(filter));
+
+        long t1 = System.currentTimeMillis();
+        log.info("RetailScheduleReport Step 1 (schedules={}) took {} ms", schedules.size(), (t1 - t0));
 
         if (schedules.isEmpty()) {
             return Collections.emptyList();
@@ -102,8 +100,16 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                         DeviceDataEntity_1::getEmpName,
                         (a, b) -> a));
 
-        // 4. Retail orders lookup (starting from small SUG_MAI_RETAIL_ORDER_HDR)
-        Map<String, List<RetailOrderDtlEntity_1>> retailOrderByIndentMap = loadRetailOrdersByIndent();
+        // 4. Retail orders lookup filtered ONLY by the matched ERP Indent IDs
+        Set<String> erpIndentIds = schedules.stream()
+                .map(BirdsLiftingOrderEntity_1::getErpIndentId)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toSet());
+
+        Map<String, List<RetailOrderDtlEntity_1>> retailOrderByIndentMap = loadRetailOrdersByIndent(erpIndentIds);
+
+        long t2 = System.currentTimeMillis();
+        log.info("RetailScheduleReport Step 4 (retailOrders indents={}) took {} ms", retailOrderByIndentMap.size(), (t2 - t1));
 
         // 5. Collect all distinct customer account numbers
         Set<String> accountNumbers = new HashSet<>();
@@ -136,6 +142,9 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 .collect(Collectors.toMap(HzPartyEntity_1::getPartyId, HzPartyEntity_1::getPartyName, (a, b) -> a));
 
         Map<Long, String> addressByCustAcctId = loadPrimaryAddresses(accounts);
+
+        long t3 = System.currentTimeMillis();
+        log.info("RetailScheduleReport Step 6 (customers={}) took {} ms", accounts.size(), (t3 - t2));
 
         // 7. Assemble final report rows
         List<RetailScheduleReportResponse> responseList = new ArrayList<>();
@@ -200,6 +209,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             }
         }
 
+        log.info("RetailScheduleReport total time: {} ms (rows={})", (System.currentTimeMillis() - t0), responseList.size());
         return responseList;
     }
 
@@ -368,36 +378,36 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             table.addCell(PdfTableUtil.headerCellLeft("ERP Sch Code"));
             table.addCell(PdfTableUtil.headerCellLeft("Status"));
 
-            int index = 0;
-            for (RetailScheduleReportResponse d : list) {
-                Color bg = (index % 2 == 0) ? new Color(245, 245, 245) : Color.WHITE;
+            Color evenBg = new Color(250, 250, 250);
+            Color oddBg = Color.WHITE;
 
-                table.addCell(PdfTableUtil.dataCell(d.getScheduleDate(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getBranchName(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getSupervisor(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getFarmName(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getCustomerCode(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getCustomerName(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getCustomerAddress(), bg));
-                table.addCell(PdfTableUtil.dataCellRight(d.getWeight(), bg));
-                table.addCell(PdfTableUtil.dataCellRight(d.getQuantity(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getDeliveryStatus(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getDeliveryDate(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getDownloadLog(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getErpSchCode(), bg));
-                table.addCell(PdfTableUtil.dataCell(d.getStatus(), bg));
+            for (int i = 0; i < list.size(); i++) {
+                RetailScheduleReportResponse d = list.get(i);
+                Color rowBg = (i % 2 == 0) ? evenBg : oddBg;
 
-                index++;
+                table.addCell(PdfTableUtil.dataCell(d.getScheduleDate(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getBranchName(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getSupervisor(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getFarmName(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getCustomerCode(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getCustomerName(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getCustomerAddress(), rowBg));
+                table.addCell(PdfTableUtil.dataCellRight(d.getWeight() != null ? d.getWeight().toPlainString() : "0", rowBg));
+                table.addCell(PdfTableUtil.dataCellRight(d.getQuantity() != null ? d.getQuantity().toPlainString() : "0", rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getDeliveryStatus(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getDeliveryDate(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getDownloadLog(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getErpSchCode(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getStatus(), rowBg));
             }
 
-            Color totalBg = new Color(220, 230, 241);
-
-            PdfPCell totalLabel = PdfTableUtil.dataCellBold("TOTAL", totalBg, Element.ALIGN_RIGHT);
+            Color totalBg = new Color(240, 240, 240);
+            PdfPCell totalLabel = PdfTableUtil.dataCell("TOTAL", totalBg);
             totalLabel.setColspan(7);
             table.addCell(totalLabel);
 
-            table.addCell(PdfTableUtil.dataCellBold(totalWeight, totalBg, Element.ALIGN_RIGHT));
-            table.addCell(PdfTableUtil.dataCellBold(totalQuantity, totalBg, Element.ALIGN_RIGHT));
+            table.addCell(PdfTableUtil.dataCellRight(totalWeight.toPlainString(), totalBg));
+            table.addCell(PdfTableUtil.dataCellRight(totalQuantity.toPlainString(), totalBg));
 
             PdfPCell remainingSpacer = PdfTableUtil.dataCell("", totalBg);
             remainingSpacer.setColspan(5);
@@ -434,40 +444,66 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
         return results;
     }
 
-    private Map<String, List<RetailOrderDtlEntity_1>> loadRetailOrdersByIndent() {
-        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-        CriteriaQuery<RetailOrderHdrEntity_1> hdrQuery = cb.createQuery(RetailOrderHdrEntity_1.class);
-        hdrQuery.select(hdrQuery.from(RetailOrderHdrEntity_1.class));
-        List<RetailOrderHdrEntity_1> hdrs = entityManager.createQuery(hdrQuery).getResultList();
-
-        if (hdrs.isEmpty()) {
+    private Map<String, List<RetailOrderDtlEntity_1>> loadRetailOrdersByIndent(Set<String> erpIndentIds) {
+        if (erpIndentIds == null || erpIndentIds.isEmpty()) {
             return Collections.emptyMap();
         }
 
-        Set<Long> reqHeaderIds = hdrs.stream()
-                .map(RetailOrderHdrEntity_1::getReqHeaderId)
+        // 1. Fetch ONLY OE order lines matching the filtered schedule ERP Indent IDs
+        List<OeOrderLineEntity_1> oeLines = findByFieldIn(OeOrderLineEntity_1.class, "attribute2", erpIndentIds);
+        if (oeLines.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Set<Long> oeHeaderIds = oeLines.stream()
+                .map(OeOrderLineEntity_1::getHeaderId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
+
+        // 2. Fetch ONLY matching OE order headers
+        List<OeOrderHeaderEntity_1> oeHeaders = findByFieldIn(OeOrderHeaderEntity_1.class, "headerId", oeHeaderIds);
+        if (oeHeaders.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, Long> reqHdrIdByOeHdrId = new HashMap<>();
+        Set<Long> reqHeaderIds = new HashSet<>();
+        for (OeOrderHeaderEntity_1 oh : oeHeaders) {
+            if (oh.getSourceDocumentId() != null) {
+                reqHdrIdByOeHdrId.put(oh.getHeaderId(), oh.getSourceDocumentId());
+                reqHeaderIds.add(oh.getSourceDocumentId());
+            }
+        }
+
+        if (reqHeaderIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        // 3. Fetch ONLY matching Retail Order Headers
+        List<RetailOrderHdrEntity_1> hdrs = findByFieldIn(RetailOrderHdrEntity_1.class, "reqHeaderId", reqHeaderIds);
+        if (hdrs.isEmpty()) {
+            return Collections.emptyMap();
+        }
 
         Map<Long, Long> retailHdrIdByReqHdrId = hdrs.stream()
                 .filter(h -> h.getReqHeaderId() != null)
                 .collect(Collectors.toMap(RetailOrderHdrEntity_1::getReqHeaderId, RetailOrderHdrEntity_1::getHeaderId, (a, b) -> a));
 
-        List<OeOrderHeaderEntity_1> oeHeaders = findByFieldIn(OeOrderHeaderEntity_1.class, "sourceDocumentId", reqHeaderIds);
-        if (oeHeaders.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
         Map<Long, Long> retailHdrIdByOeHdrId = new HashMap<>();
-        for (OeOrderHeaderEntity_1 oh : oeHeaders) {
-            Long retailHdrId = retailHdrIdByReqHdrId.get(oh.getSourceDocumentId());
+        for (Map.Entry<Long, Long> entry : reqHdrIdByOeHdrId.entrySet()) {
+            Long retailHdrId = retailHdrIdByReqHdrId.get(entry.getValue());
             if (retailHdrId != null) {
-                retailHdrIdByOeHdrId.put(oh.getHeaderId(), retailHdrId);
+                retailHdrIdByOeHdrId.put(entry.getKey(), retailHdrId);
             }
         }
 
-        List<OeOrderLineEntity_1> oeLines = findByFieldIn(OeOrderLineEntity_1.class, "headerId", retailHdrIdByOeHdrId.keySet());
-        List<RetailOrderDtlEntity_1> dtls = findByFieldIn(RetailOrderDtlEntity_1.class, "headerId", new HashSet<>(retailHdrIdByOeHdrId.values()));
+        if (retailHdrIdByOeHdrId.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        // 4. Fetch ONLY matching Retail Order Details
+        List<RetailOrderDtlEntity_1> dtls = findByFieldIn(
+                RetailOrderDtlEntity_1.class, "headerId", new HashSet<>(retailHdrIdByOeHdrId.values()));
 
         Map<Long, List<RetailOrderDtlEntity_1>> dtlsByRetailHdrId = dtls.stream()
                 .collect(Collectors.groupingBy(RetailOrderDtlEntity_1::getHeaderId));

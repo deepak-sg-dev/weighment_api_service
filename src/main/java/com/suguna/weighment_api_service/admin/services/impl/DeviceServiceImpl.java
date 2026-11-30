@@ -152,14 +152,8 @@ public class DeviceServiceImpl implements DeviceService {
         // Store exact string identifier in ANDROIDID
         device.setAndroidId(rawIdentifier);
 
-        // Convert to BigDecimal for composite @Id DEVICE_ID
-        // Handles numeric IMEIs directly; falls back to a deterministic positive number if alphanumeric (e.g. "TESTDEVICE003")
-        try {
-            device.setDeviceId(new BigDecimal(rawIdentifier));
-        } catch (NumberFormatException ex) {
-            long fallbackNumericId = Math.abs((long) rawIdentifier.hashCode());
-            device.setDeviceId(BigDecimal.valueOf(fallbackNumericId == 0 ? 1 : fallbackNumericId));
-        }
+        // Always save DEVICE_ID as 0
+        device.setDeviceId(BigDecimal.ZERO);
 
         device.setOrganizationId(BigDecimal.valueOf(request.getBranchId()));
         device.setEmpId(BigDecimal.valueOf(request.getSupervisorId()));

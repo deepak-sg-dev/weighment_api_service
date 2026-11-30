@@ -1,4 +1,3 @@
-// BirdsLiftingOrderEntity_1.java
 package com.suguna.weighment_api_service.admin.entities;
 
 import jakarta.persistence.Column;
@@ -35,14 +34,26 @@ public class BirdsLiftingOrderEntity_1 {
     @Column(name = "FARMERNAME")
     private String farmerName;
 
+    @Column(name = "FARMERCODE")
+    private String farmerCode;
+
     @Column(name = "LIFTING_STATUS")
     private String liftingStatus;
 
     @Column(name = "ORDERTYPE")
     private String orderType;
 
+    @Column(name = "SOURCE")
+    private String source;
+
     @Column(name = "NO_OF_KGS")
     private BigDecimal noOfKgs;
+
+    @Column(name = "NO_OF_BIRDS")
+    private Integer noOfBirds;
+
+    @Column(name = "VEHICLENO")
+    private String vehicleNo;
 
     @Column(name = "BRANCHCODE")
     private String branchCode;

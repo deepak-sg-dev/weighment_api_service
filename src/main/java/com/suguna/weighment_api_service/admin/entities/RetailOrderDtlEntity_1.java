@@ -38,6 +38,10 @@ public class RetailOrderDtlEntity_1 {
     @Column(name = "DELV_STATUS")
     private String delvStatus;
 
+    @Column(name = "DELV_START_DT")
+    private LocalDateTime delvStartDt;
+
+
     @Column(name = "DELV_END_DT")
     private LocalDateTime delvEndDt;
 }
