@@ -49,7 +49,7 @@ public class CorsProperties {
     }
 
     public void setAllowedOrigins(List<String> allowedOrigins) {
-        this.allowedOrigins = allowedOrigins == null ? new ArrayList<>() : allowedOrigins;
+        this.allowedOrigins = withoutBlank(allowedOrigins);
     }
 
     public List<String> getAllowedOriginPatterns() {
@@ -57,7 +57,7 @@ public class CorsProperties {
     }
 
     public void setAllowedOriginPatterns(List<String> allowedOriginPatterns) {
-        this.allowedOriginPatterns = allowedOriginPatterns == null ? new ArrayList<>() : allowedOriginPatterns;
+        this.allowedOriginPatterns = withoutBlank(allowedOriginPatterns);
     }
 
     public List<String> getAllowedMethods() {
@@ -102,5 +102,18 @@ public class CorsProperties {
 
     public boolean hasOriginRules() {
         return !allowedOrigins.isEmpty() || !allowedOriginPatterns.isEmpty();
+    }
+
+    private static List<String> withoutBlank(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<String> cleaned = new ArrayList<>();
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                cleaned.add(value.trim());
+            }
+        }
+        return cleaned;
     }
 }

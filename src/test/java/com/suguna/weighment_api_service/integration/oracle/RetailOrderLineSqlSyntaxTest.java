@@ -104,9 +104,9 @@ class RetailOrderLineSqlSyntaxTest {
         String from = sql.fromScheduleToDetailJoin().replaceAll("\\s+", " ").toUpperCase();
         assertFalse(from.contains("CSU_ORD.CUST_ACCOUNT_ID"), from);
         assertTrue(from.contains("HCAS_ORD.CUST_ACCT_SITE_ID = CSU_ORD.CUST_ACCT_SITE_ID"), from);
-        assertTrue(from.contains("HCA_PICK.CUST_ACCOUNT_ID"), from);
-        assertTrue(from.contains("CSU_PICK.SITE_USE_ID"), from);
-        assertFalse(from.contains("HCA_ORD.CUST_ACCOUNT_ID = (SELECT"), from);
+        assertTrue(from.contains("HCAS_X.CUST_ACCOUNT_ID = HCA_ORD.CUST_ACCOUNT_ID"), from);
+        assertTrue(from.contains("HCA_X.ACCOUNT_NUMBER = TRIM(TO_CHAR(ROD.CUSTOMER_CODE))"), from);
+        assertFalse(from.contains("GROUP BY TRIM(TO_CHAR(ACCOUNT_NUMBER))"), from);
     }
 
     @Test
@@ -114,7 +114,8 @@ class RetailOrderLineSqlSyntaxTest {
         OracleErpProperties props = oeRetailProps();
         RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
         String from = sql.fromScheduleToDetailJoin().replaceAll("\\s+", " ").toUpperCase();
-        assertTrue(from.contains("OE_ORDER_LINES_ALL D ON TO_CHAR(E.ERPINDENTID) = TRIM(D.ATTRIBUTE2)"), from);
+        assertTrue(from.contains("OE_ORDER_LINES_ALL D ON D.ATTRIBUTE2 = E.ERPINDENTID"), from);
+        assertFalse(from.contains("TRIM(D.ATTRIBUTE2)"), from);
         assertTrue(from.contains("D.LINE_ID = (SELECT MIN(DX.LINE_ID)"), from);
         assertTrue(from.contains("C.ORIG_SYS_DOCUMENT_REF = B.SEGMENT1"), from);
         assertTrue(from.contains("HZ_CUST_SITE_USES_ALL"), from);
@@ -160,9 +161,9 @@ class RetailOrderLineSqlSyntaxTest {
         RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
         String from = sql.fromScheduleToDetailJoinForList().replaceAll("\\s+", " ").toUpperCase();
         assertTrue(from.contains("HZ_PARTIES HP_ORD"), from);
-        assertTrue(from.contains("HCA_PICK.CUST_ACCOUNT_ID"), from);
-        assertTrue(from.contains("CSU_PICK.SITE_USE_ID"), from);
-        assertFalse(from.contains("HCA_ORD.CUST_ACCOUNT_ID = (SELECT"), from);
+        assertTrue(from.contains("HCA_X.ACCOUNT_NUMBER = TRIM(TO_CHAR(ROD.CUSTOMER_CODE))"), from);
+        assertTrue(from.contains("HCAS_X.CUST_ACCOUNT_ID = HCA_ORD.CUST_ACCOUNT_ID"), from);
+        assertFalse(from.contains("GROUP BY"), from);
         assertFalse(from.contains("CSU.SITE_USE_ID = C.SHIP_TO_ORG_ID"), from);
     }
 

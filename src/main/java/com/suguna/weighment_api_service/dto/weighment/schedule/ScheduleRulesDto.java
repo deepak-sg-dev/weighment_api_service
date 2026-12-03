@@ -8,6 +8,8 @@ public class ScheduleRulesDto {
     private double toleranceMax;
     private String captureMode;
     private PhotoRequirementDto photoRequirement;
+    /** Admin drill-down. Null when no config row exists. {@code weightToleranceLimit} also fills tolerance min and max. */
+    private ScheduleAdminConfigDto config;
 
     public ScheduleRulesDto() {}
 
@@ -57,5 +59,13 @@ public class ScheduleRulesDto {
 
     public void setPhotoRequirement(PhotoRequirementDto photoRequirement) {
         this.photoRequirement = photoRequirement;
+    }
+
+    public ScheduleAdminConfigDto getConfig() {
+        return config;
+    }
+
+    public void setConfig(ScheduleAdminConfigDto config) {
+        this.config = config;
     }
 }

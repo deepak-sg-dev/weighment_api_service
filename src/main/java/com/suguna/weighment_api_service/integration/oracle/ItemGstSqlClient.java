@@ -20,34 +20,48 @@ public class ItemGstSqlClient {
 
     private static final Logger log = LoggerFactory.getLogger(ItemGstSqlClient.class);
 
-    private static final String RESOLVE_BY_ORGANIZATION_SQL =
+    static final String RESOLVE_BY_ORGANIZATION_SQL =
             """
             SELECT a.inventory_item_id, a.organization_id
               FROM mtl_system_items_b a
-             WHERE TRIM(a.segment1) = TRIM(?)
+             WHERE a.segment1 = ?
                AND a.organization_id = ?
                AND ROWNUM = 1
             """;
 
-    private static final String RESOLVE_BY_BRANCH_SQL =
+    static final String RESOLVE_BY_BRANCH_SQL =
             """
             SELECT a.inventory_item_id, a.organization_id
               FROM mtl_system_items_b a
               JOIN sug_organization_mv d ON d.branch_id = a.organization_id
-             WHERE TRIM(a.segment1) = TRIM(?)
-               AND TRIM(d.branch_code) = TRIM(?)
+             WHERE a.segment1 = ?
+               AND d.branch_code = ?
                AND ROWNUM = 1
             """;
 
-    private static final String RESOLVE_BR_PREFIX_BY_BRANCH_SQL =
+    /** Range on {@code (organization_id, segment1)}. {@code TRIM}/{@code UPPER} on {@code segment1} full-scans MTL. */
+    static final String RESOLVE_BR_PREFIX_BY_ORG_SQL =
+            """
+            SELECT inventory_item_id, organization_id
+              FROM (
+                SELECT a.inventory_item_id, a.organization_id
+                  FROM mtl_system_items_b a
+                 WHERE a.organization_id = ?
+                   AND a.segment1 LIKE 'BR%'
+                 ORDER BY a.segment1
+              )
+             WHERE ROWNUM = 1
+            """;
+
+    static final String RESOLVE_BR_PREFIX_BY_BRANCH_SQL =
             """
             SELECT inventory_item_id, organization_id
               FROM (
                 SELECT a.inventory_item_id, a.organization_id
                   FROM mtl_system_items_b a
                   JOIN sug_organization_mv d ON d.branch_id = a.organization_id
-                 WHERE TRIM(d.branch_code) = TRIM(?)
-                   AND UPPER(TRIM(a.segment1)) LIKE 'BR%'
+                 WHERE d.branch_code = ?
+                   AND a.segment1 LIKE 'BR%'
                  ORDER BY a.segment1
               )
              WHERE ROWNUM = 1
@@ -91,7 +105,9 @@ public class ItemGstSqlClient {
         if (resolved.isEmpty() && item != null && branch != null) {
             resolved = resolveItem(RESOLVE_BY_BRANCH_SQL, item, branch);
         }
-        if (resolved.isEmpty() && branch != null) {
+        if (resolved.isEmpty() && organizationId != null) {
+            resolved = resolveItem(RESOLVE_BR_PREFIX_BY_ORG_SQL, organizationId);
+        } else if (resolved.isEmpty() && branch != null) {
             resolved = resolveItem(RESOLVE_BR_PREFIX_BY_BRANCH_SQL, branch);
         }
         return resolved.flatMap(this::queryItemInfo);

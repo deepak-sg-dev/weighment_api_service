@@ -101,12 +101,12 @@ public class RetailOrderLineSqlSupport {
         return "\n              FROM sug_mai_birds_lifting_order e\n"
                 + joinAppsTable(
                         apps,
-                        "oe_order_lines_all d ON TO_CHAR(e.erpindentid) = TRIM(d.attribute2)"
+                        "oe_order_lines_all d ON d.attribute2 = e.erpindentid"
                                 + " AND d.line_id = ("
                                 + "SELECT MIN(dx.line_id) FROM "
                                 + apps
                                 + ".oe_order_lines_all dx"
-                                + " WHERE TRIM(dx.attribute2) = TO_CHAR(e.erpindentid)"
+                                + " WHERE dx.attribute2 = e.erpindentid"
                                 + " AND dx.header_id = d.header_id)")
                 + joinAppsTable(apps, "oe_order_headers_all c ON d.header_id = c.header_id")
                 + joinAppsTable(apps, "po_requisition_headers_all b ON " + poRequisitionToOeHeaderJoin())
@@ -158,21 +158,22 @@ public class RetailOrderLineSqlSupport {
         }
         String rod = detailAlias == null || detailAlias.isBlank() ? "rod" : detailAlias.trim();
         String siteUse = sanitizeSiteUseCode(erpProperties.getRetailCustomerSiteUseCode());
-        return "\n              LEFT JOIN (\n"
-                + "                SELECT TRIM(TO_CHAR(account_number)) AS account_number,\n"
-                + "                       MIN(cust_account_id) AS cust_account_id\n"
+        return "\n              LEFT JOIN "
+                + appsSchema
+                + ".hz_cust_accounts hca_ord ON hca_ord.cust_account_id = (\n"
+                + "                SELECT MIN(hca_x.cust_account_id)\n"
                 + "                  FROM "
                 + appsSchema
-                + ".hz_cust_accounts\n"
-                + "                 GROUP BY TRIM(TO_CHAR(account_number))\n"
-                + "              ) hca_pick ON hca_pick.account_number = TRIM(TO_CHAR("
+                + ".hz_cust_accounts hca_x\n"
+                + "                 WHERE hca_x.account_number = TRIM(TO_CHAR("
                 + rod
                 + ".customer_code))\n"
-                + leftJoinAppsTable(
-                        appsSchema, "hz_cust_accounts hca_ord ON hca_ord.cust_account_id = hca_pick.cust_account_id")
+                + "              )\n"
                 + leftJoinAppsTable(appsSchema, "hz_parties hp_ord ON hp_ord.party_id = hca_ord.party_id")
-                + "              LEFT JOIN (\n"
-                + "                SELECT hcas_x.cust_account_id, MIN(csu_x.site_use_id) AS site_use_id\n"
+                + "\n              LEFT JOIN "
+                + appsSchema
+                + ".hz_cust_site_uses_all csu_ord ON csu_ord.site_use_id = (\n"
+                + "                SELECT MIN(csu_x.site_use_id)\n"
                 + "                  FROM "
                 + appsSchema
                 + ".hz_cust_acct_sites_all hcas_x\n"
@@ -183,10 +184,8 @@ public class RetailOrderLineSqlSupport {
                 + "                   AND csu_x.site_use_code = '"
                 + siteUse
                 + "' AND csu_x.status = 'A'\n"
-                + "                 GROUP BY hcas_x.cust_account_id\n"
-                + "              ) csu_pick ON csu_pick.cust_account_id = hca_ord.cust_account_id\n"
-                + leftJoinAppsTable(
-                        appsSchema, "hz_cust_site_uses_all csu_ord ON csu_ord.site_use_id = csu_pick.site_use_id")
+                + "                 WHERE hcas_x.cust_account_id = hca_ord.cust_account_id\n"
+                + "              )\n"
                 + leftJoinAppsTable(
                         appsSchema,
                         "hz_cust_acct_sites_all hcas_ord ON hcas_ord.cust_acct_site_id = csu_ord.cust_acct_site_id")

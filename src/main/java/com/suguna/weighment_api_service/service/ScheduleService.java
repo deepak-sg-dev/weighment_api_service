@@ -16,7 +16,10 @@ import com.suguna.weighment_api_service.exception.ApiException;
 import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.exception.ConflictException;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
+import com.suguna.weighment_api_service.config.OracleErpProperties;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleAdminConfigDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDeliveryDto;
+import com.suguna.weighment_api_service.integration.oracle.AdminCfgSqlClient;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.integration.oracle.ScheduleOtpSqlClient;
@@ -50,18 +53,24 @@ public class ScheduleService {
     private final ScheduleDcDocumentService scheduleDcDocumentService;
     private final ScheduleOtpSqlClient scheduleOtpSqlClient;
     private final ScheduleWorkflowService scheduleWorkflowService;
+    private final AdminCfgSqlClient adminCfgSqlClient;
+    private final OracleErpProperties erpProperties;
 
     public ScheduleService(
             ScheduleRepository scheduleRepository,
             ScheduleRetailEnrichmentService retailEnrichmentService,
             ScheduleDcDocumentService scheduleDcDocumentService,
             ScheduleOtpSqlClient scheduleOtpSqlClient,
-            ScheduleWorkflowService scheduleWorkflowService) {
+            ScheduleWorkflowService scheduleWorkflowService,
+            AdminCfgSqlClient adminCfgSqlClient,
+            OracleErpProperties erpProperties) {
         this.scheduleRepository = scheduleRepository;
         this.retailEnrichmentService = retailEnrichmentService;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
         this.scheduleOtpSqlClient = scheduleOtpSqlClient;
         this.scheduleWorkflowService = scheduleWorkflowService;
+        this.adminCfgSqlClient = adminCfgSqlClient;
+        this.erpProperties = erpProperties;
     }
 
     public ScheduleListResponse getAssignedSchedules(
@@ -131,6 +140,7 @@ public class ScheduleService {
                         ? schedule.getSupervisorId()
                         : supervisor.getSupervisor().getCode();
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
+        ScheduleAdminConfigDto adminConfig = applyAdminConfig(schedule);
         CompletableFuture<List<ScheduleDeliveryDto>> deliveriesF = CompletableFuture.supplyAsync(
                 () -> retailEnrichmentService.loadDetailDeliveries(liftingSupervisor, schedule), DETAIL_IO);
         CompletableFuture<Optional<ScheduleOtpSqlClient.ScheduleOtpRow>> otpF = CompletableFuture.supplyAsync(
@@ -143,6 +153,9 @@ public class ScheduleService {
                 schedule, saleType, retailEnrichmentService.resolveDeliveryStatus(deliveries, saleType));
         ScheduleDetailDto detail = ScheduleMapper.toDetail(
                 schedule, saleType, deliveries, deliveryStatus, supervisor.getSupervisor());
+        if (adminConfig != null) {
+            detail.getRules().setConfig(adminConfig);
+        }
         join(otpF).ifPresent(row -> detail.setOtp(
                 ScheduleMapper.toOtpDetail(row, schedule, saleType, scheduleWorkflowService)));
         if (detail.getOtp() == null && "RETAIL".equals(saleType)) {
@@ -195,6 +208,34 @@ public class ScheduleService {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
         return ScheduleActionResponse.success(
                 normalizedScheduleId, ScheduleStatus.IN_PROGRESS.name(), "Schedule started");
+    }
+
+    /**
+     * Fills {@code rules.config} from {@code SUG_MAI_ADMIN_CFG}. When a value is present,
+     * {@code GPS_VARIANCE_LIMIT} replaces {@code farm.geofenceRadiusMeters} and
+     * {@code WEIGHT_TOLERANCE_LIMIT} replaces {@code rules.toleranceMin} and
+     * {@code rules.toleranceMax}. A null value leaves the current field (geofence default 200,
+     * or lifting {@code AVG_WT_LOW} / {@code AVG_WT_HIGH}).
+     */
+    private ScheduleAdminConfigDto applyAdminConfig(LiftingSchedule schedule) {
+        ScheduleAdminConfigDto config = adminCfgSqlClient
+                .findEffective(erpProperties.getApplicationCode(), schedule.getBranchId())
+                .orElse(null);
+        if (config != null && config.getGpsVarianceLimit() != null) {
+            schedule.setGeofenceRadiusMeters(config.getGpsVarianceLimit().intValue());
+        }
+        applyWeightTolerance(schedule, config);
+        return config;
+    }
+
+    /** Symmetric band: the configured limit is both the low and high tolerance. {@code 0} is kept. */
+    static void applyWeightTolerance(LiftingSchedule schedule, ScheduleAdminConfigDto config) {
+        if (config == null || config.getWeightToleranceLimit() == null) {
+            return;
+        }
+        double limit = config.getWeightToleranceLimit().doubleValue();
+        schedule.setToleranceMin(limit);
+        schedule.setToleranceMax(limit);
     }
 
     private LiftingSchedule loadSchedule(AuthenticatedSupervisor supervisor, String scheduleId) {

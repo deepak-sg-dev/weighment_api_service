@@ -69,8 +69,8 @@ public class LiftingScheduleSqlClient {
             """;
 
     /**
-     * List API: only {@code sug_mai_birds_lifting_order} rows created for the mobile weighment app
-     * ({@code source} MOBILE / MOBILE_DOWNLOADED) plus configured retail source (e.g. RETAIL).
+     * List API: retail lifting orders ({@code source} = configured retail source) and wholesale
+     * ({@code source} MOBILE / MOBILE_DOWNLOADED).
      */
     /** Driver list/detail: lifting {@code VEHICLENO} compact-equals login plate. */
     private static final String VEHICLE_COMPACT_MATCH =
@@ -78,8 +78,10 @@ public class LiftingScheduleSqlClient {
 
     private static final String LIST_ORDER_SOURCE_PREDICATE =
             """
-             AND (UPPER(TRIM(NVL(o.source, 'X'))) LIKE 'MOBILE%'
-                  OR UPPER(TRIM(NVL(o.source, 'X'))) = UPPER(?))
+             AND (
+                  UPPER(TRIM(NVL(o.source, 'X'))) LIKE 'MOBILE%'
+                  OR UPPER(TRIM(NVL(o.source, 'X'))) = UPPER(?)
+                 )
             """;
 
     private static final String MARK_DOWNLOADED_SQL =
@@ -192,6 +194,17 @@ public class LiftingScheduleSqlClient {
             """;
 
     /**
+     * One indexed lookup for the single detail row. The list query keeps {@link #BRANCH_ORG_JOIN}
+     * so a page of schedules does not repeat this lookup.
+     */
+    private static final String DETAIL_BRANCH_NAME_SELECT =
+            """
+                   (SELECT MAX(TRIM(org.branch_name))
+                      FROM sug_organization_mv org
+                     WHERE org.branch_id = o.branchid) AS branch_name,
+            """;
+
+    /**
      * One org row per {@code branch_id} (avoids a correlated {@code branch_name} subquery per schedule).
      */
     private static final String BRANCH_ORG_JOIN =
@@ -260,7 +273,9 @@ public class LiftingScheduleSqlClient {
                    o.order_request_date,
                    o.branchcode AS branch_code,
                    TO_CHAR(o.branchid) AS branch_id,
-                   TRIM(org.branch_name) AS branch_name,
+            """
+                + DETAIL_BRANCH_NAME_SELECT
+                + """
                    o.ordernumber AS sales_order_no,
                    NVL(o.body_wt, 0) AS body_wt,
                    o.vehicleno AS vehicle_no,
@@ -290,8 +305,7 @@ public class LiftingScheduleSqlClient {
                    NVL(o.breed, 'Broiler') AS product_name
               FROM sug_mai_birds_lifting_order o
             """
-                + FARM_HEADER_JOIN
-                + BRANCH_ORG_JOIN;
+                + FARM_HEADER_JOIN;
     }
 
     public List<LiftingSchedule> listSchedules(
@@ -371,19 +385,7 @@ public class LiftingScheduleSqlClient {
     }
 
     public LiftingSchedule getScheduleForDc(String supervisorCode, String scheduleId) {
-        return queryOneDetail(detailSchedulesSelect
-                + " WHERE "
-                + ORDER_SUPERVISOR_MATCH
-                + """
-                 AND NVL(o.application, ?) = ?
-                 AND """
-                + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH,
-                supervisorCode,
-                supervisorCode,
-                erpProperties.getApplicationCode(),
-                erpProperties.getApplicationCode(),
-                ScheduleIdSupport.normalize(scheduleId),
-                ScheduleIdSupport.normalize(scheduleId));
+        return getScheduleDetails(supervisorCode, scheduleId);
     }
 
     public LiftingSchedule getScheduleForDcByVehicle(String compactVehicleNo, String scheduleId) {
@@ -411,22 +413,21 @@ public class LiftingScheduleSqlClient {
 
     public LiftingSchedule getScheduleDetails(String supervisorCode, String scheduleId) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        List<String> supervisorKeys = supervisorBindKeys(supervisorCode);
         String sql = detailSchedulesSelect
                 + " WHERE "
-                + ORDER_SUPERVISOR_MATCH
+                + supervisorEqualityPredicate(supervisorKeys)
                 + """
                  AND NVL(o.application, ?) = ?
                  AND """
                 + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH;
-        List<LiftingSchedule> schedules = jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> mapDetailSchedule(rs),
-                supervisorCode,
-                supervisorCode,
-                erpProperties.getApplicationCode(),
-                erpProperties.getApplicationCode(),
-                normalizedScheduleId,
-                normalizedScheduleId);
+        List<Object> args = new ArrayList<>(supervisorKeys);
+        args.add(erpProperties.getApplicationCode());
+        args.add(erpProperties.getApplicationCode());
+        args.add(normalizedScheduleId);
+        args.add(normalizedScheduleId);
+        List<LiftingSchedule> schedules =
+                jdbcTemplate.query(sql, (rs, rowNum) -> mapDetailSchedule(rs), args.toArray());
         if (schedules.isEmpty()) {
             return null;
         }

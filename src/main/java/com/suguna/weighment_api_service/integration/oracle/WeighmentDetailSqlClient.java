@@ -361,7 +361,7 @@ public class WeighmentDetailSqlClient {
                 created_by,
                 creation_date
             ) VALUES (
-                SUG.SUG_MAI_BIRDS_WEIGHMENT_DTL_S.NEXTVAL,
+                sug_mai_birds_weighment_dtl_s.NEXTVAL,
                 ?, ?, ?, ?, ?, ?,
                 ?, ?,
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"""
