@@ -26,7 +26,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 
-@Service
+@Service("onlineRoleService")
 public class RoleServiceImpl implements RoleService {
 
     @Autowired

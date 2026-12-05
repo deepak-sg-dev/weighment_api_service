@@ -7,6 +7,7 @@ import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.RegionService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,10 +20,20 @@ import org.springframework.web.bind.annotation.*;
 public class AdminRegionController {
 
     @Autowired
-    private RegionService regionService;
+    @Qualifier("onlineRegionService")
+    private RegionService onlineRegionService;
+
+    @Autowired
+    @Qualifier("offlineRegionService")
+    private RegionService offlineRegionService;
+
+    private RegionService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineRegionService : onlineRegionService;
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<RegionListResponseDTO>> getRegions(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer limit,
             @RequestParam(required = false) String search,
@@ -30,17 +41,18 @@ public class AdminRegionController {
 
         return Response.success(
                 "Regions fetched successfully",
-                regionService.getRegions(page, limit, search, regionId)
+                resolveService(dbMode).getRegions(page, limit, search, regionId)
         );
     }
 
     @GetMapping("/{regionId}")
     public ResponseEntity<ApiResponse<RegionDetailResponseDTO>> getRegionById(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long regionId) {
 
         return Response.success(
                 "Region details fetched successfully",
-                regionService.getRegionById(regionId)
+                resolveService(dbMode).getRegionById(regionId)
         );
     }
 }

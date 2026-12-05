@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 
-@Service
+@Service("onlineUserContextService")
 public class UserContextServiceImpl implements UserContextService {
 
     @Autowired

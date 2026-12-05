@@ -7,6 +7,7 @@ import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.SupervisorService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,11 +20,20 @@ import org.springframework.web.bind.annotation.*;
 public class SupervisorController {
 
     @Autowired
-    private SupervisorService supervisorService;
+    @Qualifier("onlineSupervisorService")
+    private SupervisorService onlineSupervisorService;
+
+    @Autowired
+    @Qualifier("offlineSupervisorService")
+    private SupervisorService offlineSupervisorService;
+
+    private SupervisorService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineSupervisorService : onlineSupervisorService;
+    }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<SupervisorListResponseDTO>>
-    getSupervisors(
+    public ResponseEntity<ApiResponse<SupervisorListResponseDTO>> getSupervisors(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer limit,
             @RequestParam(required = false) String search,
@@ -32,7 +42,7 @@ public class SupervisorController {
 
         return Response.success(
                 "Supervisors fetched successfully",
-                supervisorService.getSupervisors(
+                resolveService(dbMode).getSupervisors(
                         page,
                         limit,
                         search,
@@ -42,14 +52,13 @@ public class SupervisorController {
     }
 
     @GetMapping("/{supervisorId}")
-    public ResponseEntity<ApiResponse<SupervisorResponseDTO>>
-    getSupervisor(
+    public ResponseEntity<ApiResponse<SupervisorResponseDTO>> getSupervisor(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable String supervisorId) {
 
         return Response.success(
                 "Supervisor details fetched successfully",
-                supervisorService.getSupervisor(
-                        supervisorId)
+                resolveService(dbMode).getSupervisor(supervisorId)
         );
     }
 }

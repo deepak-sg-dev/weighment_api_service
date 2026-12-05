@@ -23,7 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-@Service
+@Service("onlineSupervisorService")
 public class SupervisorServiceImpl implements SupervisorService {
 
     private static final String APPLICATION = "BRO-WEIGHMENT";

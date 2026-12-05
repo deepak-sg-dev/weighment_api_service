@@ -7,6 +7,7 @@ import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.BranchService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,10 +20,20 @@ import org.springframework.web.bind.annotation.*;
 public class BranchController {
 
     @Autowired
-    private BranchService branchService;
+    @Qualifier("onlineBranchService")
+    private BranchService onlineBranchService;
+
+    @Autowired
+    @Qualifier("offlineBranchService")
+    private BranchService offlineBranchService;
+
+    private BranchService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineBranchService : onlineBranchService;
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<BranchListResponseDTO>> getBranches(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer limit,
             @RequestParam(required = false) String search,
@@ -30,7 +41,7 @@ public class BranchController {
 
         return Response.success(
                 "Branches fetched successfully",
-                branchService.getBranches(
+                resolveService(dbMode).getBranches(
                         page,
                         limit,
                         search,
@@ -39,13 +50,13 @@ public class BranchController {
     }
 
     @GetMapping("/{branchId}")
-    public ResponseEntity<ApiResponse<BranchDetailResponseDTO>>
-    getBranchById(
+    public ResponseEntity<ApiResponse<BranchDetailResponseDTO>> getBranchById(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long branchId) {
 
         return Response.success(
                 "Branch details fetched successfully",
-                branchService.getBranchById(branchId)
+                resolveService(dbMode).getBranchById(branchId)
         );
     }
 }

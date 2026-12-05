@@ -22,7 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-@Service
+@Service("onlineConfigurationService")
 public class ConfigurationServiceImpl implements ConfigurationService {
 
     private static final String APPLICATION = "BRO-WEIGHMENT";

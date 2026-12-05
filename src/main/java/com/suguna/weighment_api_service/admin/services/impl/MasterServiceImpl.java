@@ -28,7 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-@Service
+@Service("onlineMasterService")
 public class MasterServiceImpl implements MasterService {
 
     @Autowired

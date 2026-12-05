@@ -25,7 +25,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
 
-@Service
+@Service("onlineDeviceService")
 public class DeviceServiceImpl implements DeviceService {
 
     @Autowired
