@@ -2,6 +2,7 @@ package com.suguna.weighment_api_service.integration.oracle;
 
 import com.suguna.weighment_api_service.config.ApiV2Properties;
 import com.suguna.weighment_api_service.config.OracleErpProperties;
+import com.suguna.weighment_api_service.domain.DeliveryCompletedWeighmentHeader;
 import com.suguna.weighment_api_service.domain.RetailScheduleContext;
 import com.suguna.weighment_api_service.dto.retail.CompleteRetailDeliveryRequest;
 import com.suguna.weighment_api_service.dto.retail.CompleteRetailDeliveryResponse;
@@ -62,7 +63,10 @@ public class RetailDeliverySqlClient {
     private final OracleErpProperties erpProperties;
     private final ApiV2Properties apiV2Properties;
     private final RetailOrderLineSqlSupport retailOrderSql;
+    private final WeighmentHeaderSqlClient weighmentHeaderSqlClient;
     private final String listRetailOrdersSql;
+    private final String listRetailOrdersScheduleSql;
+    private final String listRetailOrdersScheduleByOrderSql;
     private final String loadRetailOrderByNoSql;
     private final String markArrivedSql;
     private final String completeDeliverySql;
@@ -75,11 +79,13 @@ public class RetailDeliverySqlClient {
             JdbcTemplate jdbcTemplate,
             OracleErpProperties erpProperties,
             ApiV2Properties apiV2Properties,
-            RetailOrderLineSqlSupport retailOrderSql) {
+            RetailOrderLineSqlSupport retailOrderSql,
+            WeighmentHeaderSqlClient weighmentHeaderSqlClient) {
         this.jdbcTemplate = jdbcTemplate;
         this.erpProperties = erpProperties;
         this.apiV2Properties = apiV2Properties;
         this.retailOrderSql = retailOrderSql;
+        this.weighmentHeaderSqlClient = weighmentHeaderSqlClient;
         this.listRetailOrdersSql = retailOrderSql.selectDetailCoreColumns()
                 + retailOrderSql.selectDelvStatusColumn()
                 + retailOrderSql.selectDelvStartedColumn()
@@ -91,6 +97,26 @@ public class RetailDeliverySqlClient {
                 + """
              ORDER BY rod.order_no DESC
             """;
+        this.listRetailOrdersScheduleSql = retailOrderSql.selectDetailListSqlPrefix(false)
+                + retailOrderSql.selectDelvStatusColumn()
+                + retailOrderSql.selectDelvStartedColumn()
+                + retailOrderSql.selectRetailOtpColumns()
+                + retailOrderSql.selectDeliveryVehicleColumns()
+                + retailOrderSql.selectDetailGpsStubColumns()
+                + retailOrderSql.fromScheduleToDetailJoinWithoutHz()
+                + retailOrderSql.whereLiftingScheduleForRetailRead()
+                + """
+             ORDER BY rod.order_no DESC
+            """;
+        this.listRetailOrdersScheduleByOrderSql = retailOrderSql.selectDetailListSqlPrefix(false)
+                + retailOrderSql.selectDelvStatusColumn()
+                + retailOrderSql.selectDelvStartedColumn()
+                + retailOrderSql.selectRetailOtpColumns()
+                + retailOrderSql.selectDeliveryVehicleColumns()
+                + retailOrderSql.selectDetailGpsStubColumns()
+                + retailOrderSql.fromScheduleToDetailJoinWithoutHz()
+                + retailOrderSql.whereLiftingScheduleForRetailRead()
+                + RetailOrderLineSqlSupport.andDetailOrderNo();
         this.loadRetailOrderByNoSql = retailOrderSql.selectDetailCoreColumns()
                 + retailOrderSql.selectDelvStatusColumn()
                 + retailOrderSql.selectDelvStartedColumn()
@@ -200,11 +226,44 @@ public class RetailDeliverySqlClient {
         }
     }
 
+    /**
+     * Schedule GET / retail order list: lifting→HDR/DTL (no HZ in the join). Shop name, address, and GPS
+     * come from a follow-up HZ lookup without {@code sug_gst_pkg}.
+     */
     public List<RetailDeliveryOrderSummaryDto> listDeliveryOrders(RetailScheduleContext schedule) {
-        return jdbcTemplate.query(
-                listRetailOrdersSql,
+        List<RetailDeliveryOrderSummaryDto> orders = jdbcTemplate.query(
+                listRetailOrdersScheduleSql,
                 (rs, rowNum) -> mapSummary(rs, schedule.getScheduleId()),
                 scheduleReadBindArgs(schedule.getScheduleId()));
+        if (!orders.isEmpty()) {
+            Map<String, List<RetailDeliveryOrderSummaryDto>> grouped = new LinkedHashMap<>();
+            grouped.put(ScheduleIdSupport.normalize(schedule.getScheduleId()), orders);
+            applyHzCustomerProfiles(grouped);
+        }
+        return orders;
+    }
+
+    /** One shop line for delivery DC (no OE/HZ in the main join). */
+    public Optional<RetailDeliveryOrderSummaryDto> findDeliveryOrderForSchedule(
+            RetailScheduleContext schedule, String retailOrderId) {
+        if (retailOrderId == null || retailOrderId.isBlank()) {
+            return Optional.empty();
+        }
+        Object[] scheduleArgs = scheduleReadBindArgs(schedule.getScheduleId());
+        Object[] args = new Object[scheduleArgs.length + 1];
+        System.arraycopy(scheduleArgs, 0, args, 0, scheduleArgs.length);
+        args[scheduleArgs.length] = retailOrderId.trim();
+        List<RetailDeliveryOrderSummaryDto> orders = jdbcTemplate.query(
+                listRetailOrdersScheduleByOrderSql,
+                (rs, rowNum) -> mapSummary(rs, schedule.getScheduleId()),
+                args);
+        if (orders.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<String, List<RetailDeliveryOrderSummaryDto>> grouped = new LinkedHashMap<>();
+        grouped.put(ScheduleIdSupport.normalize(schedule.getScheduleId()), orders);
+        applyHzCustomerProfiles(grouped);
+        return Optional.of(orders.get(0));
     }
 
     /**
@@ -379,6 +438,7 @@ public class RetailDeliverySqlClient {
         ensureOrderMatchesRetailer(schedule, retailOrderId, request.getRetailerId());
         RetailOrderRow row = loadOrderRow(schedule, retailOrderId);
         if (isIdempotencyReplay(row.message(), request.getIdempotencyKey())) {
+            insertCompletedDeliveryWeighmentHeader(schedule, retailOrderId, row, request);
             return completedDeliveryResponse(retailOrderId, "COMPLETED");
         }
 
@@ -388,7 +448,36 @@ public class RetailDeliverySqlClient {
         if (updated == 0) {
             throw new ResourceNotFoundException("Retail delivery order", retailOrderId);
         }
+        insertCompletedDeliveryWeighmentHeader(schedule, retailOrderId, row, request);
         return completedDeliveryResponse(retailOrderId, "COMPLETED");
+    }
+
+    private void insertCompletedDeliveryWeighmentHeader(
+            RetailScheduleContext schedule,
+            String retailOrderId,
+            RetailOrderRow row,
+            CompleteRetailDeliveryRequest request) {
+        Double lat = null;
+        Double lon = null;
+        if (request.getDeliveryLocation() != null) {
+            lat = request.getDeliveryLocation().getLatitude();
+            lon = request.getDeliveryLocation().getLongitude();
+        }
+        weighmentHeaderSqlClient.ensureCompletedDeliveryHeader(DeliveryCompletedWeighmentHeader.builder()
+                .scheduleId(schedule.getScheduleId())
+                .supervisorCode(schedule.getSupervisorCode())
+                .retailOrderNo(retailOrderId)
+                .customerCode(request.getRetailerId() != null ? request.getRetailerId() : row.customerCode())
+                .customerName(row.customerName())
+                .branchCode(firstNonBlank(schedule.getRetailBranchCode(), row.branchCode()))
+                .orderedQty(row.weight())
+                .noOfBirds(request.getDeliveredBirdCount())
+                .netWt(request.getDeliveredWeight())
+                .avgWt(request.getAverageBirdWeight())
+                .latitude(lat)
+                .longitude(lon)
+                .wmEndTime(request.getCompletedAt())
+                .build());
     }
 
     public RetailRetailerOtpResolution resolveRetailerOtp(RetailScheduleContext schedule, String retailOrderId) {
@@ -397,8 +486,7 @@ public class RetailDeliverySqlClient {
                 row.retailOtp(),
                 row.retailOtpExpiresAt(),
                 row.message(),
-                Instant.now(),
-                erpProperties.getRetailOtpStubCode());
+                Instant.now());
     }
 
     public boolean isRetailerOtpVerified(RetailScheduleContext schedule, String retailOrderId) {
@@ -655,9 +743,19 @@ public class RetailDeliverySqlClient {
 
     /** Re-reads retail order lines for the schedule and returns PENDING / IN_PROGRESS / COMPLETED. */
     public String aggregateScheduleDeliveryStatus(RetailScheduleContext schedule) {
-        List<RetailDeliveryOrderSummaryDto> orders = listDeliveryOrders(schedule);
-        return RetailOrderDeliveryStatus.aggregateForLiftingOrder(
-                orders.stream().map(RetailDeliveryOrderSummaryDto::getDeliveryStatus).toList());
+        List<String> statuses = jdbcTemplate.query(
+                retailOrderSql.buildAggregateDeliveryStatusSql(),
+                (rs, rowNum) -> {
+                    Timestamp started = rs.getTimestamp("delivery_started_date");
+                    Instant startedInstant = started == null ? null : started.toInstant();
+                    return RetailOrderDeliveryStatus.resolveForOrder(
+                            rs.getString("delv_status"),
+                            rs.getString("uploaded_flag"),
+                            rs.getString("message"),
+                            startedInstant);
+                },
+                scheduleReadBindArgs(schedule.getScheduleId()));
+        return RetailOrderDeliveryStatus.aggregateForLiftingOrder(statuses);
     }
 
     private RetailDeliveryOrderDetailDto mapDetail(ResultSet rs, String scheduleId) throws SQLException {
@@ -826,6 +924,16 @@ public class RetailDeliverySqlClient {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        if (first != null && !first.isBlank()) {
+            return first.trim();
+        }
+        if (second != null && !second.isBlank()) {
+            return second.trim();
+        }
+        return null;
     }
 
     private static Double readNullableDouble(ResultSet rs, String column) throws SQLException {

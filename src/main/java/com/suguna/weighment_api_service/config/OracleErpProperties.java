@@ -11,6 +11,15 @@ public class OracleErpProperties {
      * Stored on {@code SUG_MAI_WEIGHMENT_IMAGE_REF.APPLICATION} (may differ from lifting {@link #applicationCode}).
      */
     private String weighmentImageRefApplicationCode = "WMT_APP";
+
+    /**
+     * {@code sug_mai_devicedata.application} for mobile device login only. Lifting orders stay on
+     * {@link #applicationCode} ({@code BRO-WEIGHMENT}).
+     */
+    private String deviceLoginApplicationCode = "WMT_APP";
+
+    /** Written on successful device login ({@code sug_mai_devicedata.login_source}). */
+    private String deviceLoginSource = "BRO-WEIGHMENT";
     private int defaultGeofenceRadiusMeters = 200;
     private int standardBirdsPerCage = 12;
     private long stableDurationMs = 2000L;
@@ -24,9 +33,6 @@ public class OracleErpProperties {
      * When true, delivery complete / delivery weighment submit validate shop OTP when configured on the line.
      */
     private boolean retailOtpValidationEnabled = true;
-
-    /** Expected shop OTP when DTL {@code RETAIL_OTP} is empty (UAT); clear in prod when ERP populates OTP. */
-    private String retailOtpStubCode;
 
     /**
      * When true, retailer id/name/address (and GPS) come from Oracle HZ ship-to site on the OE order
@@ -65,6 +71,11 @@ public class OracleErpProperties {
      */
     private Long dcRegisteredOfficeLedgerId = 2025L;
 
+    /**
+     * {@code SUG_MAI_BIRDS_WEIGHMENT.ITEM_ID} on lifting and delivery header rows (ERP live-bird item).
+     */
+    private Long weighmentItemId = 26001L;
+
     public String getApplicationCode() {
         return applicationCode;
     }
@@ -79,6 +90,22 @@ public class OracleErpProperties {
 
     public void setWeighmentImageRefApplicationCode(String weighmentImageRefApplicationCode) {
         this.weighmentImageRefApplicationCode = weighmentImageRefApplicationCode;
+    }
+
+    public String getDeviceLoginApplicationCode() {
+        return deviceLoginApplicationCode;
+    }
+
+    public void setDeviceLoginApplicationCode(String deviceLoginApplicationCode) {
+        this.deviceLoginApplicationCode = deviceLoginApplicationCode;
+    }
+
+    public String getDeviceLoginSource() {
+        return deviceLoginSource;
+    }
+
+    public void setDeviceLoginSource(String deviceLoginSource) {
+        this.deviceLoginSource = deviceLoginSource;
     }
 
     public int getDefaultGeofenceRadiusMeters() {
@@ -127,14 +154,6 @@ public class OracleErpProperties {
 
     public void setRetailOtpValidationEnabled(boolean retailOtpValidationEnabled) {
         this.retailOtpValidationEnabled = retailOtpValidationEnabled;
-    }
-
-    public String getRetailOtpStubCode() {
-        return retailOtpStubCode;
-    }
-
-    public void setRetailOtpStubCode(String retailOtpStubCode) {
-        this.retailOtpStubCode = retailOtpStubCode;
     }
 
     public boolean isRetailCustomerFromHzSiteEnabled() {
@@ -205,5 +224,13 @@ public class OracleErpProperties {
 
     public void setDcRegisteredOfficeLedgerId(Long dcRegisteredOfficeLedgerId) {
         this.dcRegisteredOfficeLedgerId = dcRegisteredOfficeLedgerId;
+    }
+
+    public Long getWeighmentItemId() {
+        return weighmentItemId;
+    }
+
+    public void setWeighmentItemId(Long weighmentItemId) {
+        this.weighmentItemId = weighmentItemId;
     }
 }

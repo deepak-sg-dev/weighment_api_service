@@ -18,14 +18,28 @@ public interface ScheduleRepository {
             ScheduleListFilter listFilter,
             boolean includeAllStatuses);
 
+    List<LiftingSchedule> findByVehicleNo(String compactVehicleNo, ScheduleListFilter listFilter);
+
     Optional<LiftingSchedule> findByScheduleIdAndSupervisorId(String scheduleId, String supervisorId);
+
+    Optional<LiftingSchedule> findByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo);
 
     /** Lighter read for start/download (no GPS join). */
     Optional<LiftingSchedule> findForActionByScheduleIdAndSupervisorId(String scheduleId, String supervisorId);
 
+    Optional<LiftingSchedule> findForActionByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo);
+
+    /** DC print: farmer/customer columns, no GPS view / weighment vehicle subqueries. */
+    Optional<LiftingSchedule> findForDcByScheduleIdAndSupervisorId(String scheduleId, String supervisorId);
+
+    Optional<LiftingSchedule> findForDcByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo);
+
     LiftingSchedule save(LiftingSchedule schedule);
 
     void markDownloaded(String supervisorId, String scheduleId, MarkScheduleDownloadedRequest request);
+
+    void markDownloadedByVehicle(
+            String compactVehicleNo, String updatedBy, String scheduleId, MarkScheduleDownloadedRequest request);
 
     void start(String supervisorId, String scheduleId, StartScheduleRequest request);
 
@@ -35,5 +49,6 @@ public interface ScheduleRepository {
             String vehicleNumber,
             String driverName,
             String driverMobile,
+            String vehicleType,
             String updatedBy);
 }

@@ -3,6 +3,7 @@ package com.suguna.weighment_api_service.integration.oracle;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.suguna.weighment_api_service.config.OracleErpProperties;
+import com.suguna.weighment_api_service.domain.DeliveryCompletedWeighmentHeader;
 import com.suguna.weighment_api_service.domain.RetailScheduleContext;
 import com.suguna.weighment_api_service.dto.delivery.StartRetailDeliveryOrderRequest;
 import com.suguna.weighment_api_service.dto.delivery.StartRetailDeliveryOrderResponse;
@@ -15,13 +16,20 @@ import com.suguna.weighment_api_service.constants.ErrorCode;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.exception.BusinessValidationException;
 import com.suguna.weighment_api_service.util.WeighmentSubmitKeys;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +38,7 @@ public class DeliveryWeighmentSqlClient {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final DateTimeFormatter ISO_INSTANT = DateTimeFormatter.ISO_INSTANT;
+    private static final int START_ORACLE_TIMEOUT_SECONDS = 10;
 
     private final JdbcTemplate jdbcTemplate;
     private final OracleErpProperties erpProperties;
@@ -42,7 +51,9 @@ public class DeliveryWeighmentSqlClient {
     private final String updateDeliveredQtySql;
     private final String startDeliveryOrderSql;
     private final String orderCompleteSql;
+    private final String submitCompleteSql;
     private final String loadOrderStateSql;
+    private final String loadOrderStateByShopSql;
 
     public DeliveryWeighmentSqlClient(
             JdbcTemplate jdbcTemplate,
@@ -80,10 +91,8 @@ public class DeliveryWeighmentSqlClient {
                 retailOrderSql.buildDetailUpdatePrefix()
                         + retailOrderSql.buildStartDeliverySetClause()
                         + RetailOrderLineSqlSupport.updateWhereClause()
-                        + RetailOrderLineSqlSupport.whereDetailOrderNo()
-                        + retailOrderSql.andDetailCustomerCodeFilter().trim()
-                        + " AND "
-                        + existsSchedule;
+                        + RetailOrderLineSqlSupport.whereDetailOrderNoNumeric()
+                        + RetailOrderLineSqlSupport.andDetailCustomerCodeBind().trim();
         this.orderCompleteSql =
                 retailOrderSql.buildDetailUpdatePrefix()
                         + retailOrderSql.buildCompleteDetailSetClause()
@@ -91,15 +100,22 @@ public class DeliveryWeighmentSqlClient {
                         + RetailOrderLineSqlSupport.whereDetailOrderNo()
                         + " AND "
                         + existsSchedule;
+        this.submitCompleteSql =
+                retailOrderSql.buildDetailUpdatePrefix()
+                        + retailOrderSql.buildSubmitCompleteSetClause()
+                        + RetailOrderLineSqlSupport.updateWhereClause()
+                        + RetailOrderLineSqlSupport.whereDetailOrderNoNumeric()
+                        + RetailOrderLineSqlSupport.andDetailCustomerCodeBind().trim();
         this.loadOrderStateSql = retailOrderSql.buildLoadOrderMessageStateSql();
+        this.loadOrderStateByShopSql =
+                retailOrderSql.buildLoadOrderMessageStateByShopSql() + "\n           FOR UPDATE WAIT 1";
     }
 
     public StartRetailDeliveryOrderResponse startDeliveryOrder(
             RetailScheduleContext schedule, String orderId, StartRetailDeliveryOrderRequest request) {
-        var order = retailDeliverySqlClient.getDeliveryOrder(schedule, orderId);
-        validateRetailer(order.getRetailerId(), request.getRetailerId());
-
-        OrderMessageState state = loadMessageState(schedule, orderId);
+        String retailerId = request.getRetailerId() == null ? "" : request.getRetailerId().trim();
+        OrderMessageState state = loadMessageStateByShop(orderId, retailerId);
+        validateRetailer(state.customerCode(), retailerId);
         if (isOrderDeliveryComplete(state)) {
             throw new ConflictException(ErrorCode.CONFLICT, "Retail delivery order is already completed");
         }
@@ -114,15 +130,21 @@ public class DeliveryWeighmentSqlClient {
         String newMessage =
                 DeliveryOrderMessageSupport.mergeDeliveryStart(state.message(), orderId, startedAt, lat, lon);
 
-        List<Object> startArgs = new ArrayList<>();
-        startArgs.add(Timestamp.from(startedAt));
-        startArgs.add(newMessage);
-        startArgs.add(orderId);
-        startArgs.add(order.getRetailerId());
-        for (Object bind : retailDeliverySqlClient.scheduleBindArgs(schedule)) {
-            startArgs.add(bind);
+        int updated;
+        try {
+            updated =
+                    updateWithTimeout(
+                            startDeliveryOrderSql,
+                            Timestamp.from(startedAt),
+                            newMessage,
+                            orderId,
+                            state.customerCode());
+        } catch (DataAccessException ex) {
+            if (isStartLockOrTimeout(ex)) {
+                throw startTimedOut(orderId);
+            }
+            throw ex;
         }
-        int updated = jdbcTemplate.update(startDeliveryOrderSql, startArgs.toArray());
         if (updated == 0) {
             throw new ResourceNotFoundException("Retail delivery order", orderId);
         }
@@ -132,47 +154,47 @@ public class DeliveryWeighmentSqlClient {
                     "Delivery start matched " + updated + " shop lines; expected only order " + orderId);
         }
 
-        syncLiftingDeliveryStatus(schedule);
+        liftingScheduleSqlClient.syncRetailDeliveryStatus(
+                schedule.getSupervisorCode(),
+                schedule.getScheduleId(),
+                RetailOrderDeliveryStatus.toApiStatus(RetailOrderDeliveryStatus.IN_PROGRESS));
         return startResponse(schedule.getScheduleId(), orderId, startedAt, false);
     }
 
     public SubmitDeliveryWeighmentResponse submitWeighment(
             RetailScheduleContext schedule, SubmitDeliveryWeighmentRequest request) {
         String orderId = request.getOrderId().trim();
-        var order = retailDeliverySqlClient.getDeliveryOrder(schedule, orderId);
-        validateCustomer(order.getRetailerId(), request);
-
         OrderMessageState state = loadMessageState(schedule, orderId);
+        validateCustomer(state.customerCode(), request);
         ensureDeliveryStarted(state);
+        validateRetailerOtp(state, request);
 
         String deliveryKey =
                 WeighmentSubmitKeys.deliveryTransactionKey(schedule.getScheduleId(), orderId);
-        boolean dtlStored = weighmentDetailSqlClient.hasDeliveryDetailLines(deliveryKey);
         boolean weighmentInMessage = DeliveryOrderMessageSupport.hasWeighmentReceived(state.message());
-        boolean orderClosed = RetailOrderDeliveryStatus.isDeliveryComplete(state.uploadedFlag(), state.message());
+        boolean orderClosed = isOrderDeliveryComplete(state);
         Double netWeight = request.getTotals() != null ? request.getTotals().getTotalNet() : null;
         Integer totalBirds = request.getTotals() != null ? request.getTotals().getTotalBirds() : null;
 
+        String messageForComplete = state.message();
         if (!weighmentInMessage && !orderClosed) {
             String payloadJson = serializePayload(request);
-            String newMessage =
+            messageForComplete =
                     DeliveryOrderMessageSupport.mergeWeighmentPayload(state.message(), orderId, payloadJson);
-            updateOrder(schedule, order.getRetailerId(), orderId, newMessage, netWeight, totalBirds);
-            maybeMarkComplete(schedule, orderId, newMessage);
-        } else if (netWeight != null || totalBirds != null) {
-            updateDeliveredQuantities(schedule, order.getRetailerId(), orderId, netWeight, totalBirds);
+        }
+        if (!orderClosed) {
+            completeShopLineWithWeighment(
+                    state.customerCode(), orderId, messageForComplete, netWeight, totalBirds);
         }
 
-        if (!dtlStored) {
-            persistDeliveryDetailLines(schedule, order, orderId, deliveryKey, request);
-        }
-
+        var order = slimShopOrder(state);
+        persistDeliveryHeaderAndDetails(schedule, order, orderId, deliveryKey, request);
         syncLiftingDeliveryStatus(schedule);
-
-        OrderMessageState after = loadMessageState(schedule, orderId);
-        String deliveryStatus = RetailOrderDeliveryStatus.resolveForOrder(
-                after.delvStatus(), after.uploadedFlag(), after.message(), after.deliveryStartedAt());
-        return receivedResponse(schedule.getScheduleId(), orderId, Instant.now(), deliveryStatus);
+        return receivedResponse(
+                schedule.getScheduleId(),
+                orderId,
+                Instant.now(),
+                RetailOrderDeliveryStatus.toApiStatus(RetailOrderDeliveryStatus.COMPLETED));
     }
 
     private boolean isOrderDeliveryComplete(OrderMessageState state) {
@@ -197,32 +219,104 @@ public class DeliveryWeighmentSqlClient {
 
     /** Validates order exists and delivery has been started when {@code retail-order-delivery-require-start} is on. */
     public void assertReadyForDeliveryEvidence(RetailScheduleContext schedule, String orderId) {
-        retailDeliverySqlClient.getDeliveryOrder(schedule, orderId);
         OrderMessageState state = loadMessageState(schedule, orderId);
         ensureDeliveryStarted(state);
     }
 
-    private void persistDeliveryDetailLines(
+    private void validateRetailerOtp(OrderMessageState state, SubmitDeliveryWeighmentRequest request) {
+        if (!erpProperties.isRetailOtpValidationEnabled()) {
+            return;
+        }
+        Instant expires = state.otpExpiresAt();
+        RetailRetailerOtpResolution resolution =
+                RetailRetailerOtpSupport.resolve(
+                        state.retailOtp(), expires, state.message(), Instant.now());
+        if (!resolution.configured()) {
+            return;
+        }
+        if (resolution.expired()) {
+            throw new BusinessValidationException(ErrorCodes.OTP_EXPIRED, "Retailer OTP has expired");
+        }
+        String retailerOtp = extractOtp(request);
+        if (retailerOtp == null || !resolution.expectedCode().equals(retailerOtp)) {
+            throw new BusinessValidationException(ErrorCodes.INVALID_RETAILER_OTP, "Invalid retailer OTP");
+        }
+    }
+
+    private static String extractOtp(SubmitDeliveryWeighmentRequest request) {
+        if (request.getShopValidation() == null) {
+            return null;
+        }
+        String payload = request.getShopValidation().getOtpOrQrPayload();
+        if (payload == null || payload.isBlank()) {
+            return null;
+        }
+        return payload.trim();
+    }
+
+    private static RetailDeliveryOrderDetailDto slimShopOrder(OrderMessageState state) {
+        return RetailDeliveryOrderDetailDto.builder()
+                .retailerId(state.customerCode())
+                .orderedQuantity(state.orderedWeight())
+                .build();
+    }
+
+    private void persistDeliveryHeaderAndDetails(
             RetailScheduleContext schedule,
             RetailDeliveryOrderDetailDto order,
             String orderId,
             String deliveryKey,
             SubmitDeliveryWeighmentRequest request) {
-        String scheduleId = schedule.getScheduleId();
-        String supervisorCode = schedule.getSupervisorCode();
-        weighmentHeaderSqlClient.ensureHeaderForSchedule(scheduleId, supervisorCode);
-        long transId = weighmentDetailSqlClient
-                .resolveTransId(scheduleId, supervisorCode)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Weighment header trans_id not found for schedule " + scheduleId));
+        long transId = persistCompletedDeliveryHeader(schedule, order, orderId, request);
         weighmentDetailSqlClient.insertDeliveryWeighmentDetails(
-                supervisorCode,
-                scheduleId,
+                schedule.getSupervisorCode(),
+                schedule.getScheduleId(),
                 transId,
                 orderId,
                 order.getRetailerId(),
                 deliveryKey,
                 request);
+    }
+
+    long persistCompletedDeliveryHeader(
+            RetailScheduleContext schedule,
+            RetailDeliveryOrderDetailDto order,
+            String orderId,
+            SubmitDeliveryWeighmentRequest request) {
+        DeliveryCompletedWeighmentHeader.DeliveryCompletedWeighmentHeaderBuilder header =
+                DeliveryCompletedWeighmentHeader.builder()
+                        .scheduleId(schedule.getScheduleId())
+                        .supervisorCode(schedule.getSupervisorCode())
+                        .retailOrderNo(orderId)
+                        .customerCode(order.getRetailerId())
+                        .customerName(order.getRetailerName())
+                        .branchCode(firstNonBlank(schedule.getRetailBranchCode(), order.getBranchCode()))
+                        .orderedQty(order.getOrderedQuantity());
+        if (request != null) {
+            var totals = request.getTotals();
+            if (totals != null) {
+                header.noOfBirds(totals.getTotalBirds())
+                        .noOfCages(totals.getTotalCagesOrBatches())
+                        .emptyWt(totals.getTotalTare())
+                        .grossWt(totals.getTotalGross())
+                        .netWt(totals.getTotalNet())
+                        .avgWt(totals.getOverallAverageBirdWeight());
+            }
+            var shop = request.getShopValidation();
+            if (shop != null) {
+                header.latitude(shop.getLatitude()).longitude(shop.getLongitude());
+            }
+            var timeline = request.getTimeline();
+            if (timeline != null) {
+                header.wmStartTime(timeline.getWeighmentStartedAt())
+                        .wmEndTime(timeline.getWeighmentCompletedAt());
+            }
+            var payment = request.getPayment();
+            if (payment != null) {
+                header.manualDcNo(payment.getDcNumber());
+            }
+        }
+        return weighmentHeaderSqlClient.ensureCompletedDeliveryHeader(header.build());
     }
 
     public void recordShopPhoto(RetailScheduleContext schedule, String orderId, String fileKey) {
@@ -289,13 +383,30 @@ public class DeliveryWeighmentSqlClient {
         if (!DeliveryOrderMessageSupport.isComplete(message)) {
             return;
         }
+        completeShopLine(schedule, orderId, message);
+        var order = retailDeliverySqlClient.getDeliveryOrder(schedule, orderId);
+        persistCompletedDeliveryHeader(schedule, order, orderId, null);
+        syncLiftingDeliveryStatus(schedule);
+    }
+
+    /** Marks this shop {@code DELV_STATUS = COMPLETED}. Schedule roll-up is {@link #syncLiftingDeliveryStatus}. */
+    private void completeShopLine(RetailScheduleContext schedule, String orderId, String message) {
         String finalMessage = DeliveryOrderMessageSupport.markUploadedComplete(message);
         Object[] args = new Object[1 + 1 + 7];
         args[0] = finalMessage;
         args[1] = orderId;
         System.arraycopy(retailDeliverySqlClient.scheduleBindArgs(schedule), 0, args, 2, 7);
         jdbcTemplate.update(orderCompleteSql, args);
-        syncLiftingDeliveryStatus(schedule);
+    }
+
+    private void completeShopLineWithWeighment(
+            String customerCode, String orderId, String message, Double netWeight, Integer totalBirds) {
+        String finalMessage = DeliveryOrderMessageSupport.markUploadedComplete(message);
+        int updated =
+                updateWithTimeout(submitCompleteSql, finalMessage, netWeight, totalBirds, orderId, customerCode);
+        if (updated == 0) {
+            throw new ResourceNotFoundException("Retail delivery order", orderId);
+        }
     }
 
     private void syncLiftingDeliveryStatus(RetailScheduleContext schedule) {
@@ -343,25 +454,94 @@ public class DeliveryWeighmentSqlClient {
     }
 
     private OrderMessageState loadMessageState(RetailScheduleContext schedule, String orderId) {
+        return loadMessageStateByShop(orderId, null);
+    }
+
+    private OrderMessageState loadMessageStateByShop(String orderId, String customerCode) {
         try {
-            Object[] args = new Object[7 + 1];
-            System.arraycopy(retailDeliverySqlClient.scheduleBindArgs(schedule), 0, args, 0, 7);
-            args[7] = orderId;
-            return jdbcTemplate.queryForObject(
-                    loadOrderStateSql,
-                    (rs, rowNum) -> {
-                        Timestamp started = rs.getTimestamp("delivery_started_date");
-                        Instant startedInstant = started == null ? null : started.toInstant();
-                        return new OrderMessageState(
-                                rs.getString("message"),
-                                rs.getString("uploaded_flag"),
-                                rs.getString("delv_status"),
-                                startedInstant);
-                    },
-                    args);
+            if (customerCode != null && !customerCode.isBlank()) {
+                return queryMessageState(loadOrderStateByShopSql, orderId, customerCode.trim());
+            }
+            return queryMessageState(loadOrderStateSql, orderId);
         } catch (EmptyResultDataAccessException ex) {
             throw new ResourceNotFoundException("Retail delivery order", orderId);
+        } catch (DataAccessException ex) {
+            if (isStartLockOrTimeout(ex)) {
+                throw startTimedOut(orderId);
+            }
+            throw ex;
         }
+    }
+
+    private OrderMessageState queryMessageState(String sql, Object... args) {
+        return jdbcTemplate.execute((Connection con) -> {
+            try (PreparedStatement ps = con.prepareStatement(sql)) {
+                ps.setQueryTimeout(START_ORACLE_TIMEOUT_SECONDS);
+                bind(ps, args);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new EmptyResultDataAccessException(1);
+                    }
+                    return mapMessageState(rs, 0);
+                }
+            }
+        });
+    }
+
+    private int updateWithTimeout(String sql, Object... args) {
+        Integer updated = jdbcTemplate.execute((Connection con) -> {
+            try (PreparedStatement ps = con.prepareStatement(sql)) {
+                ps.setQueryTimeout(START_ORACLE_TIMEOUT_SECONDS);
+                bind(ps, args);
+                return ps.executeUpdate();
+            }
+        });
+        return updated == null ? 0 : updated;
+    }
+
+    private static void bind(PreparedStatement ps, Object... args) throws java.sql.SQLException {
+        for (int i = 0; i < args.length; i++) {
+            ps.setObject(i + 1, args[i]);
+        }
+    }
+
+    private static boolean isStartLockOrTimeout(DataAccessException ex) {
+        if (ex instanceof QueryTimeoutException
+                || ex instanceof CannotAcquireLockException
+                || ex instanceof PessimisticLockingFailureException) {
+            return true;
+        }
+        String message = ex.getMostSpecificCause() == null ? ex.getMessage() : ex.getMostSpecificCause().getMessage();
+        if (message == null) {
+            return false;
+        }
+        return message.contains("ORA-30006")
+                || message.contains("ORA-00054")
+                || message.contains("timed out");
+    }
+
+    private static ConflictException startTimedOut(String orderId) {
+        return new ConflictException(
+                ErrorCode.CONFLICT, "Delivery start timed out for order " + orderId + "; retry");
+    }
+
+    private OrderMessageState mapMessageState(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        Timestamp started = rs.getTimestamp("delivery_started_date");
+        Instant startedInstant = started == null ? null : started.toInstant();
+        Timestamp otpExpires = rs.getTimestamp("otp_expires_at");
+        double orderedWeight = rs.getDouble("ordered_weight");
+        if (rs.wasNull()) {
+            orderedWeight = 0D;
+        }
+        return new OrderMessageState(
+                rs.getString("customer_code"),
+                rs.getString("message"),
+                rs.getString("uploaded_flag"),
+                rs.getString("delv_status"),
+                startedInstant,
+                orderedWeight == 0D ? null : orderedWeight,
+                rs.getString("retail_otp"),
+                otpExpires == null ? null : otpExpires.toInstant());
     }
 
     private static void validateRetailer(String expectedRetailerId, String providedRetailerId) {
@@ -381,6 +561,16 @@ public class DeliveryWeighmentSqlClient {
         if (!expected.equals(provided)) {
             throw new ConflictException(ErrorCode.CONFLICT, "customer.customerCode does not match retail order");
         }
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        if (first != null && !first.isBlank()) {
+            return first.trim();
+        }
+        if (second != null && !second.isBlank()) {
+            return second.trim();
+        }
+        return null;
     }
 
     private static String serializePayload(SubmitDeliveryWeighmentRequest request) {
@@ -420,5 +610,12 @@ public class DeliveryWeighmentSqlClient {
     }
 
     private record OrderMessageState(
-            String message, String uploadedFlag, String delvStatus, Instant deliveryStartedAt) {}
+            String customerCode,
+            String message,
+            String uploadedFlag,
+            String delvStatus,
+            Instant deliveryStartedAt,
+            Double orderedWeight,
+            String retailOtp,
+            Instant otpExpiresAt) {}
 }

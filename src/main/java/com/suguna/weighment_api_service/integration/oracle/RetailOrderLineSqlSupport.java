@@ -29,7 +29,7 @@ public class RetailOrderLineSqlSupport {
 
     /** {@code rod} = detail line, {@code roh} = header, {@code e} = lifting schedule row. */
     public String fromScheduleToDetailJoin() {
-        return fromScheduleToDetailJoin("rod", true, true, true);
+        return fromScheduleToDetailJoin("rod", true, true);
     }
 
     /**
@@ -37,39 +37,40 @@ public class RetailOrderLineSqlSupport {
      * fallback so list does not fan out.
      */
     public String fromScheduleToDetailJoinForList() {
-        return fromScheduleToDetailJoin("rod", true, false, true);
+        return fromScheduleToDetailJoin("rod", true, false);
     }
 
     /**
      * Same lifting→HDR/DTL (and OE/PO when configured) without HZ customer/GPS joins.
      */
     public String fromScheduleToDetailJoinWithoutHz() {
-        return fromScheduleToDetailJoin("rod", false, false, true);
+        return fromScheduleToDetailJoin("rod", false, false);
+    }
+
+    /**
+     * Mutations / status checks: lifting→HDR/DTL (and OE/PO when configured) without HZ, GPS, or GST.
+     */
+    public String fromScheduleToDetailJoinForMutation() {
+        return fromScheduleToDetailJoin("rod", false, false);
     }
 
     /** Same join chain with a custom detail-line alias (for correlated {@code EXISTS} on UPDATE). */
     public String fromScheduleToDetailJoin(String detailAlias) {
-        return fromScheduleToDetailJoin(detailAlias, false, false, false);
+        return fromScheduleToDetailJoin(detailAlias, false, false);
     }
 
     private String fromScheduleToDetailJoin(String detailAlias, boolean includeHzCustomer) {
-        return fromScheduleToDetailJoin(detailAlias, includeHzCustomer, includeHzCustomer, true);
+        return fromScheduleToDetailJoin(detailAlias, includeHzCustomer, includeHzCustomer);
     }
 
     private String fromScheduleToDetailJoin(
-            String detailAlias,
-            boolean includeHzCustomer,
-            boolean includeIndentHzFallback,
-            boolean includeNtail) {
+            String detailAlias, boolean includeHzCustomer, boolean includeIndentHzFallback) {
         String rod = detailAlias == null || detailAlias.isBlank() ? "rod" : detailAlias.trim();
         String dtl = OracleErpColumns.SCHEMA_SUG + "." + OracleErpColumns.RETAIL_ORDER_DTL;
         String apps = OracleErpColumns.SCHEMA_APPS;
         if (erpProperties.isRetailOrderSugTablesLink()) {
             String join = fromScheduleToHeaderJoin()
                     + joinQualifiedTable(dtl, rod + " ON roh.header_id = " + rod + ".header_id\n");
-            if (includeNtail) {
-                join += joinNtailOrderedQty(rod);
-            }
             if (includeHzCustomer) {
                 join += joinOrderedCustomerHzSite(apps, rod);
             }
@@ -77,9 +78,6 @@ public class RetailOrderLineSqlSupport {
         }
         String join = fromScheduleToHeaderJoin()
                 + joinQualifiedTable(dtl, rod + " ON roh.header_id = " + rod + ".header_id");
-        if (includeNtail) {
-            join += joinNtailOrderedQty(rod);
-        }
         if (includeHzCustomer) {
             if (includeIndentHzFallback) {
                 join += joinIndentShipToHzSite(apps);
@@ -87,34 +85,6 @@ public class RetailOrderLineSqlSupport {
             join += joinOrderedCustomerHzSite(apps, rod);
         }
         return join;
-    }
-
-    /**
-     * Ordered kg/birds live on {@code sug_mai_ntail_order} (same {@code order_no}). DTL {@code quantity}/{@code
-     * weight} are delivery scratch values, not the shop order qty.
-     */
-    private static String joinNtailOrderedQty(String detailAlias) {
-        String rod = detailAlias == null || detailAlias.isBlank() ? "rod" : detailAlias.trim();
-        String ntail = OracleErpColumns.SCHEMA_SUG + "." + OracleErpColumns.NTAIL_ORDER;
-        return "\n              LEFT JOIN (\n"
-                + "                SELECT order_no,\n"
-                + "                       TRIM(TO_CHAR(customer_code)) AS customer_code,\n"
-                + "                       MAX(trans_date) AS trans_date\n"
-                + "                  FROM "
-                + ntail
-                + "\n"
-                + "                 GROUP BY order_no, TRIM(TO_CHAR(customer_code))\n"
-                + "              ) n_latest ON n_latest.order_no = "
-                + rod
-                + ".order_no\n"
-                + "               AND n_latest.customer_code = TRIM(TO_CHAR("
-                + rod
-                + ".customer_code))\n"
-                + "              LEFT JOIN "
-                + ntail
-                + " n ON n.order_no = n_latest.order_no\n"
-                + "               AND n.trans_date = n_latest.trans_date\n"
-                + "               AND TRIM(TO_CHAR(n.customer_code)) = n_latest.customer_code\n";
     }
 
     /**
@@ -131,12 +101,12 @@ public class RetailOrderLineSqlSupport {
         return "\n              FROM sug_mai_birds_lifting_order e\n"
                 + joinAppsTable(
                         apps,
-                        "oe_order_lines_all d ON TO_CHAR(e.erpindentid) = TRIM(d.attribute2)"
+                        "oe_order_lines_all d ON d.attribute2 = e.erpindentid"
                                 + " AND d.line_id = ("
                                 + "SELECT MIN(dx.line_id) FROM "
                                 + apps
                                 + ".oe_order_lines_all dx"
-                                + " WHERE TRIM(dx.attribute2) = TO_CHAR(e.erpindentid)"
+                                + " WHERE dx.attribute2 = e.erpindentid"
                                 + " AND dx.header_id = d.header_id)")
                 + joinAppsTable(apps, "oe_order_headers_all c ON d.header_id = c.header_id")
                 + joinAppsTable(apps, "po_requisition_headers_all b ON " + poRequisitionToOeHeaderJoin())
@@ -188,21 +158,22 @@ public class RetailOrderLineSqlSupport {
         }
         String rod = detailAlias == null || detailAlias.isBlank() ? "rod" : detailAlias.trim();
         String siteUse = sanitizeSiteUseCode(erpProperties.getRetailCustomerSiteUseCode());
-        return "\n              LEFT JOIN (\n"
-                + "                SELECT TRIM(TO_CHAR(account_number)) AS account_number,\n"
-                + "                       MIN(cust_account_id) AS cust_account_id\n"
+        return "\n              LEFT JOIN "
+                + appsSchema
+                + ".hz_cust_accounts hca_ord ON hca_ord.cust_account_id = (\n"
+                + "                SELECT MIN(hca_x.cust_account_id)\n"
                 + "                  FROM "
                 + appsSchema
-                + ".hz_cust_accounts\n"
-                + "                 GROUP BY TRIM(TO_CHAR(account_number))\n"
-                + "              ) hca_pick ON hca_pick.account_number = TRIM(TO_CHAR("
+                + ".hz_cust_accounts hca_x\n"
+                + "                 WHERE hca_x.account_number = TRIM(TO_CHAR("
                 + rod
                 + ".customer_code))\n"
-                + leftJoinAppsTable(
-                        appsSchema, "hz_cust_accounts hca_ord ON hca_ord.cust_account_id = hca_pick.cust_account_id")
+                + "              )\n"
                 + leftJoinAppsTable(appsSchema, "hz_parties hp_ord ON hp_ord.party_id = hca_ord.party_id")
-                + "              LEFT JOIN (\n"
-                + "                SELECT hcas_x.cust_account_id, MIN(csu_x.site_use_id) AS site_use_id\n"
+                + "\n              LEFT JOIN "
+                + appsSchema
+                + ".hz_cust_site_uses_all csu_ord ON csu_ord.site_use_id = (\n"
+                + "                SELECT MIN(csu_x.site_use_id)\n"
                 + "                  FROM "
                 + appsSchema
                 + ".hz_cust_acct_sites_all hcas_x\n"
@@ -213,10 +184,8 @@ public class RetailOrderLineSqlSupport {
                 + "                   AND csu_x.site_use_code = '"
                 + siteUse
                 + "' AND csu_x.status = 'A'\n"
-                + "                 GROUP BY hcas_x.cust_account_id\n"
-                + "              ) csu_pick ON csu_pick.cust_account_id = hca_ord.cust_account_id\n"
-                + leftJoinAppsTable(
-                        appsSchema, "hz_cust_site_uses_all csu_ord ON csu_ord.site_use_id = csu_pick.site_use_id")
+                + "                 WHERE hcas_x.cust_account_id = hca_ord.cust_account_id\n"
+                + "              )\n"
                 + leftJoinAppsTable(
                         appsSchema,
                         "hz_cust_acct_sites_all hcas_ord ON hcas_ord.cust_acct_site_id = csu_ord.cust_acct_site_id")
@@ -347,6 +316,13 @@ public class RetailOrderLineSqlSupport {
         return " TRIM(TO_CHAR(rod.order_no)) = TRIM(?) ";
     }
 
+    /**
+     * Index-friendly shop start. Bind the raw {@code order_no} (do not wrap the column — VARCHAR or NUMBER).
+     */
+    public static String whereDetailOrderNoNumeric() {
+        return " rod.order_no = ? ";
+    }
+
     /** Extra filter for a single shop line (bind: orderNo). Use after other {@code WHERE} predicates. */
     public static String andDetailOrderNo() {
         return " AND TRIM(TO_CHAR(rod.order_no)) = TRIM(?) ";
@@ -355,6 +331,11 @@ public class RetailOrderLineSqlSupport {
     /** Match ordered customer on detail line (bind: customerCode). */
     public String andDetailCustomerCodeFilter() {
         return " AND TRIM(TO_CHAR(rod.customer_code)) = TRIM(?) ";
+    }
+
+    /** Index-friendly customer match for shop start (bind: retailerId). */
+    public static String andDetailCustomerCodeBind() {
+        return " AND rod.customer_code = ? ";
     }
 
     /**
@@ -385,15 +366,15 @@ public class RetailOrderLineSqlSupport {
             TO_CHAR(roh.header_id) AS refid,
                    TO_CHAR(rod.order_no) AS order_no,
                    TO_CHAR(rod.customer_code) AS customer_code,
-                   NVL(rod.quantity, NVL(n.quantity, 0)) AS quantity,
-                   NVL(n.weight, NVL(rod.weight, 0)) AS weight,
+                   NVL(rod.quantity, 0) AS quantity,
+                   NVL(rod.weight, 0) AS weight,
                    rod."""
                 + OracleErpColumns.DELV_QUANTITY
                 + " AS delivered_quantity,\n                   rod."
                 + OracleErpColumns.DELV_WEIGHT
                 + """
                  AS delivered_weight,
-                   n.item_name,
+                   CAST(NULL AS VARCHAR2(240)) AS item_name,
                    rod.uploaded_flag,
                    rod.message,
                    NVL(roh.rt_branch_code, e.branchcode) AS branch_code,
@@ -451,6 +432,10 @@ public class RetailOrderLineSqlSupport {
      * {@code TRIM(TO_CHAR(account_number))} values. Does not join lifting/OE.
      */
     public String buildHzCustomerLookupSql(int customerCodeCount) {
+        return buildHzCustomerLookupSql(customerCodeCount, false);
+    }
+
+    public String buildHzCustomerLookupSql(int customerCodeCount, boolean includeGst) {
         if (customerCodeCount < 1) {
             throw new IllegalArgumentException("customerCodeCount must be >= 1");
         }
@@ -463,6 +448,10 @@ public class RetailOrderLineSqlSupport {
         String lat = hzSiteFlexCoordNumber("hcas", OracleErpColumns.HZ_SITE_LATITUDE);
         String lon = hzSiteFlexCoordNumber("hcas", OracleErpColumns.HZ_SITE_LONGITUDE);
         String address = hzAcctSiteAddressSql("hl");
+        String gstn =
+                includeGst
+                        ? "sug_gst_pkg.get_reg_no('GSTN', 'CS', hcas.cust_acct_site_id, SYSDATE)"
+                        : "CAST(NULL AS VARCHAR2(64))";
         return """
             SELECT customer_code, customer_name, address, retailer_latitude, retailer_longitude, gstn
               FROM (
@@ -471,7 +460,7 @@ public class RetailOrderLineSqlSupport {
                        NVL(NULLIF(%s, ''), NULLIF(%s, '')) AS address,
                        NVL(%s, 0) AS retailer_latitude,
                        NVL(%s, 0) AS retailer_longitude,
-                       sug_gst_pkg.get_reg_no('GSTN', 'CS', hcas.cust_acct_site_id, SYSDATE) AS gstn,
+                       %s AS gstn,
                        ROW_NUMBER() OVER (
                            PARTITION BY TRIM(TO_CHAR(hca.account_number))
                            ORDER BY hca.cust_account_id, csu.site_use_id
@@ -497,6 +486,7 @@ public class RetailOrderLineSqlSupport {
                         hzAddressPartAsVarchar("hcas", "ADDRESS_TEXT"),
                         lat,
                         lon,
+                        gstn,
                         apps,
                         apps,
                         apps,
@@ -766,20 +756,79 @@ public class RetailOrderLineSqlSupport {
                 + ")\n";
     }
 
+    /**
+     * Delivery start/status: DTL only (no OE/PO/HZ). Bind order_no. Use when the shop line is already
+     * known from the mobile request.
+     */
     public String buildLoadOrderMessageStateSql() {
+        return buildLoadOrderMessageStateSelectFromDtl()
+                + RetailOrderLineSqlSupport.updateWhereClause()
+                + whereDetailOrderNoNumeric()
+                + " AND ROWNUM = 1";
+    }
+
+    /** Same as {@link #buildLoadOrderMessageStateSql()} plus customer_code. */
+    public String buildLoadOrderMessageStateByShopSql() {
+        return buildLoadOrderMessageStateSelectFromDtl()
+                + RetailOrderLineSqlSupport.updateWhereClause()
+                + whereDetailOrderNoNumeric()
+                + andDetailCustomerCodeBind()
+                + " AND ROWNUM = 1";
+    }
+
+    /**
+     * Weighment submit: message + delivered qty + {@code DELV_STATUS = COMPLETED} in one DTL update
+     * (no lifting/HZ {@code EXISTS}). Binds: message, weight, birds.
+     */
+    public String buildSubmitCompleteSetClause() {
+        return buildMessageUpdateSetClause()
+                + """
+                   ,
+                   rod.uploaded_flag = 'Y',
+                   rod."""
+                + OracleErpColumns.DELV_STATUS
+                + " = 'COMPLETED',\n                   rod."
+                + OracleErpColumns.DELV_END_DT
+                + " = SYSDATE"
+                + buildMarkRetailOtpVerifiedSetSuffix()
+                + "\n";
+    }
+
+    private String buildLoadOrderMessageStateSelectFromDtl() {
         String statusSelect =
                 "NVL(rod." + OracleErpColumns.DELV_STATUS + ", 'PENDING') AS delv_status";
         String dateSelect = "rod." + OracleErpColumns.DELV_START_DT + " AS delivery_started_date";
         return """
-            SELECT rod.message, rod.uploaded_flag,
+            SELECT TO_CHAR(rod.customer_code) AS customer_code,
+                   rod.message, rod.uploaded_flag,
+                   rod.weight AS ordered_weight,
                    """
                 + statusSelect
                 + ",\n                   "
                 + dateSelect
-                + "\n"
-                + fromScheduleToDetailJoin()
-                + whereLiftingScheduleForRetailSecure()
-                + andDetailOrderNo();
+                + ",\n                   rod."
+                + OracleErpColumns.RETAIL_OTP
+                + " AS retail_otp,\n                   rod."
+                + OracleErpColumns.OTP_EXPIRES_AT
+                + " AS otp_expires_at\n              FROM "
+                + updateDetailTableName()
+                + " rod";
+    }
+
+    /**
+     * Per-shop delivery status only (no HZ / GST). Binds: {@link #whereLiftingScheduleForRetailRead()}.
+     */
+    public String buildAggregateDeliveryStatusSql() {
+        return "SELECT NVL(rod."
+                + OracleErpColumns.DELV_STATUS
+                + ", 'PENDING') AS delv_status,\n"
+                + "                   rod.uploaded_flag,\n"
+                + "                   rod.message,\n"
+                + "                   rod."
+                + OracleErpColumns.DELV_START_DT
+                + " AS delivery_started_date\n"
+                + fromScheduleToDetailJoinForMutation()
+                + whereLiftingScheduleForRetailRead();
     }
 
     public String buildCompleteDetailSetClause() {

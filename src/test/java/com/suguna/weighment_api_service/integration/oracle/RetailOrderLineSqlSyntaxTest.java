@@ -15,7 +15,8 @@ class RetailOrderLineSqlSyntaxTest {
         RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
         String from = sql.fromScheduleToDetailJoin().replaceAll("\\s+", " ").toUpperCase();
         assertFalse(from.contains("ON N.TRANS_DATE = ( SELECT"), from);
-        assertTrue(from.contains("N_LATEST"), from);
+        assertFalse(from.contains("SUG_MAI_NTAIL_ORDER"), from);
+        assertFalse(from.contains("N_LATEST"), from);
         String exists = sql.existsDetailLinkedToSchedule().replaceAll("\\s+", " ").toUpperCase();
         assertFalse(exists.contains("HZ_"), exists);
         assertFalse(exists.contains("NTAIL"), exists);
@@ -58,6 +59,26 @@ class RetailOrderLineSqlSyntaxTest {
     }
 
     @Test
+    void deliveryStartLookupsSkipHzGstAndNtail() {
+        OracleErpProperties props = oeRetailProps();
+        RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
+        String mutation = sql.fromScheduleToDetailJoinForMutation().toUpperCase();
+        assertFalse(mutation.contains("HZ_"), mutation);
+        assertFalse(mutation.contains("GET_REG_NO"), mutation);
+        assertFalse(mutation.contains("SUG_MAI_NTAIL_ORDER"), mutation);
+        String state = sql.buildLoadOrderMessageStateByShopSql().toUpperCase();
+        assertFalse(state.contains("GET_REG_NO"), state);
+        assertFalse(state.contains("HZ_CUST"), state);
+        assertFalse(state.contains("OE_ORDER"), state);
+        assertFalse(state.contains("PO_REQUISITION"), state);
+        assertTrue(state.contains("CUSTOMER_CODE"), state);
+        assertTrue(state.contains("SUG_MAI_RETAIL_ORDER_DTL"), state);
+        String agg = sql.buildAggregateDeliveryStatusSql().toUpperCase();
+        assertFalse(agg.contains("GET_REG_NO"), agg);
+        assertFalse(agg.contains("HZ_CUST"), agg);
+    }
+
+    @Test
     void batchListSelectHasSingleSelectKeyword() {
         OracleErpProperties props = sugRetailProps();
         RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
@@ -70,7 +91,7 @@ class RetailOrderLineSqlSyntaxTest {
                 .replaceAll("\\s+", " ")
                 .trim();
         int selectCount = select.split("(?i)\\bSELECT\\b", -1).length - 1;
-        assertTrue(selectCount == 2, select);
+        assertTrue(selectCount == 1, select);
         assertTrue(select.startsWith("SELECT "), select);
         assertTrue(select.contains(" lifting_schedule_id,"), select);
         assertTrue(select.contains(" FROM sug_mai_birds_lifting_order "), select);
@@ -83,9 +104,9 @@ class RetailOrderLineSqlSyntaxTest {
         String from = sql.fromScheduleToDetailJoin().replaceAll("\\s+", " ").toUpperCase();
         assertFalse(from.contains("CSU_ORD.CUST_ACCOUNT_ID"), from);
         assertTrue(from.contains("HCAS_ORD.CUST_ACCT_SITE_ID = CSU_ORD.CUST_ACCT_SITE_ID"), from);
-        assertTrue(from.contains("HCA_PICK.CUST_ACCOUNT_ID"), from);
-        assertTrue(from.contains("CSU_PICK.SITE_USE_ID"), from);
-        assertFalse(from.contains("HCA_ORD.CUST_ACCOUNT_ID = (SELECT"), from);
+        assertTrue(from.contains("HCAS_X.CUST_ACCOUNT_ID = HCA_ORD.CUST_ACCOUNT_ID"), from);
+        assertTrue(from.contains("HCA_X.ACCOUNT_NUMBER = TRIM(TO_CHAR(ROD.CUSTOMER_CODE))"), from);
+        assertFalse(from.contains("GROUP BY TRIM(TO_CHAR(ACCOUNT_NUMBER))"), from);
     }
 
     @Test
@@ -93,7 +114,8 @@ class RetailOrderLineSqlSyntaxTest {
         OracleErpProperties props = oeRetailProps();
         RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
         String from = sql.fromScheduleToDetailJoin().replaceAll("\\s+", " ").toUpperCase();
-        assertTrue(from.contains("OE_ORDER_LINES_ALL D ON TO_CHAR(E.ERPINDENTID) = TRIM(D.ATTRIBUTE2)"), from);
+        assertTrue(from.contains("OE_ORDER_LINES_ALL D ON D.ATTRIBUTE2 = E.ERPINDENTID"), from);
+        assertFalse(from.contains("TRIM(D.ATTRIBUTE2)"), from);
         assertTrue(from.contains("D.LINE_ID = (SELECT MIN(DX.LINE_ID)"), from);
         assertTrue(from.contains("C.ORIG_SYS_DOCUMENT_REF = B.SEGMENT1"), from);
         assertTrue(from.contains("HZ_CUST_SITE_USES_ALL"), from);
@@ -113,9 +135,9 @@ class RetailOrderLineSqlSyntaxTest {
         assertFalse(from.contains("HZ_"), from);
         assertTrue(from.contains("OE_ORDER_LINES_ALL"), from);
         assertTrue(from.contains("SUG_MAI_RETAIL_ORDER_DTL"), from);
-        assertTrue(from.contains("SUG_MAI_NTAIL_ORDER"), from);
+        assertFalse(from.contains("SUG_MAI_NTAIL_ORDER"), from);
         String select = sql.selectDetailListSqlPrefix(false).replaceAll("\\s+", " ").toUpperCase();
-        assertTrue(select.contains("NVL(N.WEIGHT, NVL(ROD.WEIGHT, 0))"), select);
+        assertTrue(select.contains("NVL(ROD.WEIGHT, 0)"), select);
         assertTrue(select.contains("DELIVERED_QUANTITY"), select);
         assertTrue(select.contains("DELIVERED_WEIGHT"), select);
         assertFalse(select.contains("HP_ORD"), select);
@@ -139,9 +161,9 @@ class RetailOrderLineSqlSyntaxTest {
         RetailOrderLineSqlSupport sql = new RetailOrderLineSqlSupport(props);
         String from = sql.fromScheduleToDetailJoinForList().replaceAll("\\s+", " ").toUpperCase();
         assertTrue(from.contains("HZ_PARTIES HP_ORD"), from);
-        assertTrue(from.contains("HCA_PICK.CUST_ACCOUNT_ID"), from);
-        assertTrue(from.contains("CSU_PICK.SITE_USE_ID"), from);
-        assertFalse(from.contains("HCA_ORD.CUST_ACCOUNT_ID = (SELECT"), from);
+        assertTrue(from.contains("HCA_X.ACCOUNT_NUMBER = TRIM(TO_CHAR(ROD.CUSTOMER_CODE))"), from);
+        assertTrue(from.contains("HCAS_X.CUST_ACCOUNT_ID = HCA_ORD.CUST_ACCOUNT_ID"), from);
+        assertFalse(from.contains("GROUP BY"), from);
         assertFalse(from.contains("CSU.SITE_USE_ID = C.SHIP_TO_ORG_ID"), from);
     }
 

@@ -42,6 +42,17 @@ public class LiftingScheduleSqlClient {
     private static final String LIFTING_MESSAGE_SELECT =
             "SUBSTR(o.message, 1, " + LiftingDriverMessageSupport.MAX_MESSAGE_CHARS + ") AS lifting_message";
 
+    /**
+     * List / action: lifting columns only (no weighment subqueries, no CLOB {@code message}).
+     */
+    private static final String LIST_VEHICLE_SELECT =
+            """
+                   o.vehicleno AS vehicle_no,
+                   o.driver AS driver_name,
+                   CAST(NULL AS VARCHAR2(15)) AS driver_mobile_column,
+                   CAST(NULL AS VARCHAR2(1)) AS lifting_message,
+            """;
+
     /** {@code SUG_MAI_BIRDS_LIFTING_ORDER.DRIVER_MOBILE} — schedule vehicle API read/write. */
     private static final String LIFTING_DRIVER_MOBILE_SELECT =
             """
@@ -58,13 +69,19 @@ public class LiftingScheduleSqlClient {
             """;
 
     /**
-     * List API: only {@code sug_mai_birds_lifting_order} rows created for the mobile weighment app
-     * ({@code source} MOBILE / MOBILE_DOWNLOADED) plus configured retail source (e.g. RETAIL).
+     * List API: retail lifting orders ({@code source} = configured retail source) and wholesale
+     * ({@code source} MOBILE / MOBILE_DOWNLOADED).
      */
+    /** Driver list/detail: lifting {@code VEHICLENO} compact-equals login plate. */
+    private static final String VEHICLE_COMPACT_MATCH =
+            "REGEXP_REPLACE(UPPER(NVL(o.vehicleno, '')), '[^A-Z0-9]', '') = ?";
+
     private static final String LIST_ORDER_SOURCE_PREDICATE =
             """
-             AND (UPPER(TRIM(NVL(o.source, 'X'))) LIKE 'MOBILE%'
-                  OR UPPER(TRIM(NVL(o.source, 'X'))) = UPPER(?))
+             AND (
+                  UPPER(TRIM(NVL(o.source, 'X'))) LIKE 'MOBILE%'
+                  OR UPPER(TRIM(NVL(o.source, 'X'))) = UPPER(?)
+                 )
             """;
 
     private static final String MARK_DOWNLOADED_SQL =
@@ -81,11 +98,29 @@ public class LiftingScheduleSqlClient {
                AND """
             + ORDER_SUPERVISOR_MATCH;
 
+    /**
+     * Driver offline download: flag only. Do not overwrite {@code lifting_status = COMPLETED}.
+     */
+    private static final String MARK_DOWNLOADED_BY_VEHICLE_SQL =
+            """
+            UPDATE sug_mai_birds_lifting_order o
+               SET o.download_flag = 'Y',
+                   o.downloaded_date = ?,
+                   o.updated_at = SYSDATE,
+                   o.updated_by = ?
+             WHERE """
+            + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+            + """
+               AND """
+            + VEHICLE_COMPACT_MATCH
+            + """
+               AND NVL(o.application, ?) = ?
+            """;
+
     private static final String START_SCHEDULE_SQL =
             """
             UPDATE sug_mai_birds_lifting_order o
-               SET o.vehicleno = NVL(?, o.vehicleno),
-                   o.started_date = ?,
+               SET o.started_date = ?,
                    o.lifting_status = 'IN_PROGRESS',
                    o.updated_at = SYSDATE,
                    o.updated_by = ?
@@ -112,7 +147,7 @@ public class LiftingScheduleSqlClient {
                    o.updated_at = SYSDATE,
                    o.updated_by = ?
              WHERE """
-            + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+            + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_EQ
             + """
                AND """
             + ORDER_SUPERVISOR_MATCH;
@@ -134,16 +169,19 @@ public class LiftingScheduleSqlClient {
     private final JdbcTemplate jdbcTemplate;
     private final OracleErpProperties erpProperties;
     private final OracleLiftingProperties liftingProperties;
+    private final WeighmentHeaderSqlClient weighmentHeaderSqlClient;
 
     private volatile SimpleJdbcCall cachedOrderStatusCall;
 
     public LiftingScheduleSqlClient(
             JdbcTemplate jdbcTemplate,
             OracleErpProperties erpProperties,
-            OracleLiftingProperties liftingProperties) {
+            OracleLiftingProperties liftingProperties,
+            WeighmentHeaderSqlClient weighmentHeaderSqlClient) {
         this.jdbcTemplate = jdbcTemplate;
         this.erpProperties = erpProperties;
         this.liftingProperties = liftingProperties;
+        this.weighmentHeaderSqlClient = weighmentHeaderSqlClient;
         this.listSchedulesSelect = buildListSchedulesSelect();
         this.detailSchedulesSelect = buildDetailSchedulesSelect();
     }
@@ -155,12 +193,33 @@ public class LiftingScheduleSqlClient {
                 ON f.farm_code = TRIM(o.farmercode)
             """;
 
-    /** GPS view is expensive; list/start/download skip it. */
-    private static final String FARM_GPS_JOIN =
+    /**
+     * One indexed lookup for the single detail row. The list query keeps {@link #BRANCH_ORG_JOIN}
+     * so a page of schedules does not repeat this lookup.
+     */
+    private static final String DETAIL_BRANCH_NAME_SELECT =
             """
-              LEFT JOIN sug_farm_lifting_gps_v v
-                ON v.farm_code = TRIM(o.farmercode)
-               AND v.branch_code = o.branchcode
+                   (SELECT MAX(TRIM(org.branch_name))
+                      FROM sug_organization_mv org
+                     WHERE org.branch_id = o.branchid) AS branch_name,
+            """;
+
+    /**
+     * One org row per {@code branch_id} (avoids a correlated {@code branch_name} subquery per schedule).
+     */
+    private static final String BRANCH_ORG_JOIN =
+            """
+              LEFT JOIN (
+                SELECT branch_id, TRIM(branch_name) AS branch_name
+                  FROM (
+                    SELECT org.branch_id,
+                           org.branch_name,
+                           ROW_NUMBER() OVER (PARTITION BY org.branch_id ORDER BY org.branch_id) AS rn
+                      FROM sug_organization_mv org
+                     WHERE org.branch_id IS NOT NULL
+                  )
+                 WHERE rn = 1
+              ) org ON TO_CHAR(org.branch_id) = TRIM(TO_CHAR(o.branchid))
             """;
 
     private String buildListSchedulesSelect() {
@@ -177,15 +236,12 @@ public class LiftingScheduleSqlClient {
                    o.order_request_date,
                    o.branchcode AS branch_code,
                    TO_CHAR(o.branchid) AS branch_id,
+                   TRIM(org.branch_name) AS branch_name,
                    o.ordernumber AS sales_order_no,
                    NVL(o.body_wt, 0) AS body_wt,
-                   o.vehicleno AS vehicle_no,
-                   o.driver AS driver_name,
             """
-                + LIFTING_DRIVER_MOBILE_SELECT
-                + LIFTING_MESSAGE_SELECT
+                + LIST_VEHICLE_SELECT
                 + """
-                   ,
                    NVL(f.farm_name_village, o.farmername) AS farm_location,
                    o.source AS order_source,
                    o.customercode AS customer_code,
@@ -199,7 +255,8 @@ public class LiftingScheduleSqlClient {
                    f.longitude AS farm_longitude
               FROM sug_mai_birds_lifting_order o
             """
-                + FARM_HEADER_JOIN;
+                + FARM_HEADER_JOIN
+                + BRANCH_ORG_JOIN;
     }
 
     private String buildDetailSchedulesSelect() {
@@ -216,23 +273,25 @@ public class LiftingScheduleSqlClient {
                    o.order_request_date,
                    o.branchcode AS branch_code,
                    TO_CHAR(o.branchid) AS branch_id,
+            """
+                + DETAIL_BRANCH_NAME_SELECT
+                + """
                    o.ordernumber AS sales_order_no,
                    NVL(o.body_wt, 0) AS body_wt,
                    o.vehicleno AS vehicle_no,
                    o.driver AS driver_name,
             """
                 + LIFTING_DRIVER_MOBILE_SELECT
-                + LIFTING_MESSAGE_SELECT
                 + """
-                   ,
+                   CAST(NULL AS VARCHAR2(1)) AS lifting_message,
                    NVL(f.farm_name_village, o.farmername) AS farm_location,
                    o.source AS order_source,
             """
                 + MOBILE_STATUS_COLUMNS
                 + """
                    ,
-                   NVL(v.farm_mst_latitude, 0) AS farm_latitude,
-                   NVL(v.farm_mst_longitude, 0) AS farm_longitude,
+                   f.latitude AS farm_latitude,
+                   f.longitude AS farm_longitude,
                    NVL(o.tolerancepercent, 0) AS tolerance_percent,
                    NVL(o.avg_wt_low, 0) AS tolerance_min,
                    NVL(o.avg_wt_high, 0) AS tolerance_max,
@@ -246,8 +305,7 @@ public class LiftingScheduleSqlClient {
                    NVL(o.breed, 'Broiler') AS product_name
               FROM sug_mai_birds_lifting_order o
             """
-                + FARM_HEADER_JOIN
-                + FARM_GPS_JOIN;
+                + FARM_HEADER_JOIN;
     }
 
     public List<LiftingSchedule> listSchedules(
@@ -280,24 +338,96 @@ public class LiftingScheduleSqlClient {
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapListSchedule(rs), args.toArray());
     }
 
+    /**
+     * Driver app: schedules for this plate (any lifting status, including PENDING / IN_PROGRESS).
+     * Delivery start is still gated on lifting COMPLETED in the delivery APIs.
+     */
+    public List<LiftingSchedule> listSchedulesByVehicle(
+            String compactVehicleNo,
+            ScheduleListFilter listFilter) {
+        ScheduleListFilter filter = listFilter == null ? ScheduleListFilter.none() : listFilter;
+        int lookbackDays = filter.effectiveLookbackDays(erpProperties);
+        String sql = listSchedulesSelect
+                + " WHERE "
+                + VEHICLE_COMPACT_MATCH
+                + """
+                 AND NVL(o.application, ?) = ?
+                """
+                + LIST_ORDER_SOURCE_PREDICATE
+                + lookbackPredicate(lookbackDays)
+                + scheduleIdsPredicate(filter);
+
+        List<Object> args = new ArrayList<>();
+        args.add(compactVehicleNo);
+        args.add(erpProperties.getApplicationCode());
+        args.add(erpProperties.getApplicationCode());
+        args.add(erpProperties.getRetailLiftingSource());
+        if (lookbackDays > 0) {
+            args.add(lookbackDays);
+        }
+        appendScheduleIdBinds(args, filter);
+        return jdbcTemplate.query(sql, (rs, rowNum) -> mapListSchedule(rs), args.toArray());
+    }
+
+    public LiftingSchedule getScheduleDetailsForVehicle(String compactVehicleNo, String scheduleId) {
+        String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        return queryOneDetail(
+                detailSchedulesSelect
+                        + " WHERE "
+                        + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+                        + " AND NVL(o.application, ?) = ? AND "
+                        + VEHICLE_COMPACT_MATCH,
+                normalizedScheduleId,
+                normalizedScheduleId,
+                erpProperties.getApplicationCode(),
+                erpProperties.getApplicationCode(),
+                compactVehicleNo);
+    }
+
+    public LiftingSchedule getScheduleForDc(String supervisorCode, String scheduleId) {
+        return getScheduleDetails(supervisorCode, scheduleId);
+    }
+
+    public LiftingSchedule getScheduleForDcByVehicle(String compactVehicleNo, String scheduleId) {
+        String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        return queryOneDetail(
+                detailSchedulesSelect
+                        + " WHERE "
+                        + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+                        + " AND NVL(o.application, ?) = ? AND "
+                        + VEHICLE_COMPACT_MATCH,
+                normalizedScheduleId,
+                normalizedScheduleId,
+                erpProperties.getApplicationCode(),
+                erpProperties.getApplicationCode(),
+                compactVehicleNo);
+    }
+
+    private LiftingSchedule queryOneDetail(String sql, Object... args) {
+        List<LiftingSchedule> schedules = jdbcTemplate.query(sql, (rs, rowNum) -> mapDetailSchedule(rs), args);
+        if (schedules.isEmpty()) {
+            return null;
+        }
+        return schedules.get(0);
+    }
+
     public LiftingSchedule getScheduleDetails(String supervisorCode, String scheduleId) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        List<String> supervisorKeys = supervisorBindKeys(supervisorCode);
         String sql = detailSchedulesSelect
                 + " WHERE "
-                + ORDER_SUPERVISOR_MATCH
+                + supervisorEqualityPredicate(supervisorKeys)
                 + """
                  AND NVL(o.application, ?) = ?
                  AND """
                 + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH;
-        List<LiftingSchedule> schedules = jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> mapDetailSchedule(rs),
-                supervisorCode,
-                supervisorCode,
-                erpProperties.getApplicationCode(),
-                erpProperties.getApplicationCode(),
-                normalizedScheduleId,
-                normalizedScheduleId);
+        List<Object> args = new ArrayList<>(supervisorKeys);
+        args.add(erpProperties.getApplicationCode());
+        args.add(erpProperties.getApplicationCode());
+        args.add(normalizedScheduleId);
+        args.add(normalizedScheduleId);
+        List<LiftingSchedule> schedules =
+                jdbcTemplate.query(sql, (rs, rowNum) -> mapDetailSchedule(rs), args.toArray());
         if (schedules.isEmpty()) {
             return null;
         }
@@ -332,6 +462,31 @@ public class LiftingScheduleSqlClient {
         return schedules.get(0);
     }
 
+    /**
+     * Driver start/download: list SQL only (no GPS view, no weighment scalar subqueries).
+     * Indent match first so {@code REGEXP_REPLACE} runs on one row.
+     */
+    public LiftingSchedule getScheduleForActionByVehicle(String compactVehicleNo, String scheduleId) {
+        String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        String sql = listSchedulesSelect
+                + " WHERE "
+                + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+                + " AND NVL(o.application, ?) = ? AND "
+                + VEHICLE_COMPACT_MATCH;
+        List<LiftingSchedule> schedules = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> mapListSchedule(rs),
+                normalizedScheduleId,
+                normalizedScheduleId,
+                erpProperties.getApplicationCode(),
+                erpProperties.getApplicationCode(),
+                compactVehicleNo);
+        if (schedules.isEmpty()) {
+            return null;
+        }
+        return schedules.get(0);
+    }
+
     public void markScheduleDownloaded(String supervisorCode, String scheduleId, MarkScheduleDownloadedRequest request) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
         int updated = jdbcTemplate.update(
@@ -347,12 +502,30 @@ public class LiftingScheduleSqlClient {
         }
     }
 
+    public void markScheduleDownloadedByVehicle(
+            String compactVehicleNo, String updatedBy, String scheduleId, MarkScheduleDownloadedRequest request) {
+        String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        int updated = jdbcTemplate.update(
+                MARK_DOWNLOADED_BY_VEHICLE_SQL,
+                Timestamp.from(request.getDownloadedAt()),
+                trimUpdatedBy(updatedBy),
+                normalizedScheduleId,
+                normalizedScheduleId,
+                compactVehicleNo,
+                erpProperties.getApplicationCode(),
+                erpProperties.getApplicationCode());
+        if (updated == 0) {
+            throw new ResourceNotFoundException("Schedule", scheduleId);
+        }
+    }
+
     public void updateVehicleDetails(
             String supervisorCode,
             String scheduleId,
             String vehicleNumber,
             String driverName,
             String driverMobile,
+            String vehicleType,
             String updatedBy) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
         String appCode = erpProperties.getApplicationCode();
@@ -417,6 +590,7 @@ public class LiftingScheduleSqlClient {
         if (updated == 0) {
             throw new ResourceNotFoundException("Schedule", scheduleId);
         }
+        weighmentHeaderSqlClient.updateVehicle(normalizedScheduleId, safeVehicle, safeDriver, vehicleType);
     }
 
     private String liftingOrderAuditSetClause() {
@@ -446,7 +620,6 @@ public class LiftingScheduleSqlClient {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
         int updated = jdbcTemplate.update(
                 START_SCHEDULE_SQL,
-                VehicleRegistrationSupport.normalizeOrNull(request.getVehicleRegistration()),
                 Timestamp.from(request.getStartedAt()),
                 trimUpdatedBy(supervisorCode),
                 normalizedScheduleId,
@@ -461,6 +634,29 @@ public class LiftingScheduleSqlClient {
         }
     }
 
+    /** Copies a real plate onto the lifting order when weighment submit has one and lifting {@code VEHICLENO} is empty. */
+    public void applyLiftingVehicleNumber(String supervisorCode, String scheduleId, String vehicleNumber) {
+        String plate = VehicleRegistrationSupport.normalizeOrNull(vehicleNumber);
+        if (plate == null) {
+            return;
+        }
+        String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        jdbcTemplate.update(
+                """
+                UPDATE sug_mai_birds_lifting_order o
+                   SET o.vehicleno = NVL(NULLIF(TRIM(o.vehicleno), '-'), ?)
+                 WHERE """
+                        + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+                        + """
+                   AND """
+                        + ORDER_SUPERVISOR_MATCH,
+                plate,
+                normalizedScheduleId,
+                normalizedScheduleId,
+                supervisorCode,
+                supervisorCode);
+    }
+
     /**
      * @param saleTypeOrModule normalized sale type or business module (e.g. RETAIL, WHOLESALE)
      */
@@ -472,8 +668,7 @@ public class LiftingScheduleSqlClient {
                 COMPLETE_LIFTING_AFTER_WEIGHMENT_SQL,
                 saleToken,
                 trimUpdatedBy(supervisorCode),
-                normalizedScheduleId,
-                normalizedScheduleId,
+                ScheduleIdSupport.erpIndentBind(normalizedScheduleId),
                 supervisorCode,
                 supervisorCode);
     }
@@ -675,11 +870,16 @@ public class LiftingScheduleSqlClient {
         schedule.setDeclaredBodyWeightKg(rs.getDouble("body_wt"));
         schedule.setBranchCode(rs.getString("branch_code"));
         schedule.setBranchId(rs.getString("branch_id"));
+        schedule.setBranchName(rs.getString("branch_name"));
         schedule.setSalesOrderNo(readLongObject(rs, "sales_order_no"));
-        schedule.setVehicleNumber(VehicleRegistrationSupport.normalizeOrNull(rs.getString("vehicle_no")));
-        schedule.setDriverName(rs.getString("driver_name"));
-        schedule.setDriverMobile(LiftingDriverMessageSupport.resolveDriverMobile(
-                rs.getString("driver_mobile_column"), rs.getString("lifting_message")));
+        String vehicleNo = rs.getString("vehicle_no");
+        String driverName = rs.getString("driver_name");
+        String driverMobileColumn = rs.getString("driver_mobile_column");
+        String liftingMessage = rs.getString("lifting_message");
+        schedule.setVehicleNumber(VehicleRegistrationSupport.displayOrNull(vehicleNo));
+        schedule.setDriverName(blankDashToNull(driverName));
+        schedule.setDriverMobile(
+                LiftingDriverMessageSupport.resolveDriverMobile(driverMobileColumn, liftingMessage));
         schedule.setFarmLocation(rs.getString("farm_location"));
         schedule.setFarmId(rs.getString("farm_id"));
         schedule.setFarmName(rs.getString("farm_name"));
@@ -716,6 +916,17 @@ public class LiftingScheduleSqlClient {
             schedule.setToleranceMax(0);
         }
         return schedule;
+    }
+
+    private static String blankDashToNull(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "-".equals(trimmed) || "NA".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        return trimmed;
     }
 
     private static Instant readInstant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {

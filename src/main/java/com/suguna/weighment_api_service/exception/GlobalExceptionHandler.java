@@ -173,14 +173,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<CommonApiResponse<Void>> handleDataAccess(DataAccessException ex, WebRequest request) {
         log.error("Database error on {}", resolveRequestPath(request), ex);
-        Map<String, Object> details = new HashMap<>();
         Throwable root = ex.getMostSpecificCause();
-        if (root != null && root.getMessage() != null) {
-            details.put("databaseMessage", root.getMessage());
+        String message;
+        Map<String, Object> details;
+        if (responseProperties.isMaskInternalErrors()) {
+            message = "Database operation failed";
+            details = Map.of();
+        } else {
+            message = root != null && root.getMessage() != null ? root.getMessage() : ex.getMessage();
+            details = new HashMap<>();
+            if (root != null && root.getMessage() != null) {
+                details.put("databaseMessage", root.getMessage());
+            }
         }
-        String message = responseProperties.isMaskInternalErrors()
-                ? "Database operation failed"
-                : (root != null && root.getMessage() != null ? root.getMessage() : ex.getMessage());
         return buildErrorResponse(
                 ErrorCode.INTERNAL_ERROR.getHttpStatus(),
                 ErrorCode.INTERNAL_ERROR.getErrorCode(),
@@ -201,15 +206,41 @@ public class GlobalExceptionHandler {
 
     }
 
+    @ExceptionHandler(NullPointerException.class)
+    public ResponseEntity<CommonApiResponse<Void>> handleNullPointer(
+            NullPointerException ex, WebRequest request) {
+        log.error("Null pointer on {}", resolveRequestPath(request), ex);
+        String message = responseProperties.isMaskInternalErrors()
+                ? ErrorCode.INTERNAL_ERROR.getDefaultMessage()
+                : (ex.getMessage() == null ? ErrorCode.INTERNAL_ERROR.getDefaultMessage() : ex.getMessage());
+        return buildErrorResponse(
+                ErrorCode.INTERNAL_ERROR.getHttpStatus(),
+                ErrorCode.INTERNAL_ERROR.getErrorCode(),
+                message,
+                Map.of(),
+                request);
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<CommonApiResponse<Void>> handleRuntimeException(
             RuntimeException ex,
             WebRequest request) {
-
+        if (ex.getClass() == RuntimeException.class) {
+            return buildErrorResponse(
+                    HttpStatus.UNAUTHORIZED,
+                    "INVALID_CREDENTIALS",
+                    ex.getMessage(),
+                    Map.of(),
+                    request);
+        }
+        log.error("Unhandled runtime exception on {}", resolveRequestPath(request), ex);
+        String message = responseProperties.isMaskInternalErrors()
+                ? ErrorCode.INTERNAL_ERROR.getDefaultMessage()
+                : (ex.getMessage() == null ? ErrorCode.INTERNAL_ERROR.getDefaultMessage() : ex.getMessage());
         return buildErrorResponse(
-                HttpStatus.UNAUTHORIZED,
-                "INVALID_CREDENTIALS",
-                ex.getMessage(),
+                ErrorCode.INTERNAL_ERROR.getHttpStatus(),
+                ErrorCode.INTERNAL_ERROR.getErrorCode(),
+                message,
                 Map.of(),
                 request);
     }
@@ -221,7 +252,7 @@ public class GlobalExceptionHandler {
                 ? ErrorCode.INTERNAL_ERROR.getDefaultMessage()
                 : ex.getMessage();
         Map<String, Object> details = new HashMap<>();
-        if (responseProperties.isMaskInternalErrors()) {
+        if (!responseProperties.isMaskInternalErrors()) {
             details.put("causeType", ex.getClass().getSimpleName());
         }
         return buildErrorResponse(

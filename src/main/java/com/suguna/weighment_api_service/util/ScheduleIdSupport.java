@@ -9,11 +9,14 @@ import java.nio.charset.StandardCharsets;
  */
 public final class ScheduleIdSupport {
 
-    /** Match {@code sug_mai_birds_lifting_order.erpindentid} to API schedule id (full or indent prefix). */
+    /**
+     * Match {@code sug_mai_birds_lifting_order.erpindentid} (VARCHAR2) to the API schedule id.
+     * Equality on the column can use an index. {@code REGEXP_SUBSTR} is applied to the bind, not the column.
+     */
     public static final String LIFTING_ORDER_ERP_INDENT_MATCH =
             """
-             (TO_CHAR(o.erpindentid) = TRIM(?)
-              OR TO_CHAR(o.erpindentid) = REGEXP_SUBSTR(TRIM(?), '^[^/]+'))
+             (o.erpindentid = TRIM(?)
+              OR o.erpindentid = REGEXP_SUBSTR(TRIM(?), '^[^/]+'))
             """;
 
     /** Match {@code sug_mai_birds_weighment.schedule_no} to API schedule id (full or indent prefix). */
@@ -22,6 +25,25 @@ public final class ScheduleIdSupport {
              (TO_CHAR(w.schedule_no) = TRIM(?)
               OR TO_CHAR(w.schedule_no) = REGEXP_SUBSTR(TRIM(?), '^[^/]+'))
             """;
+
+    /**
+     * Index-friendly weighment lookup. Bind {@link #erpIndentBind(String)} once. Prefer this on submit
+     * paths; {@link #WEIGHMENT_SCHEDULE_NO_MATCH} cannot use an index on {@code schedule_no}.
+     */
+    public static final String WEIGHMENT_SCHEDULE_NO_EQ = " w.schedule_no = ? ";
+
+    /**
+     * Index-friendly lifting indent lookup. Bind {@link #erpIndentBind(String)} once.
+     */
+    /**
+     * {@code erpindentid} is VARCHAR2. Bind {@link #erpIndentBind(String)} (number) via {@code TO_CHAR}
+     * so Oracle does not {@code TO_NUMBER} every indent (ORA-01722 on composite / non-numeric ids).
+     */
+    public static final String LIFTING_ORDER_ERP_INDENT_EQ = " o.erpindentid = TO_CHAR(?) ";
+
+    /** Farm lifting header only — delivery complete inserts extra rows with {@code source = DELIVERY}. */
+    public static final String WEIGHMENT_EXCLUDE_DELIVERY_SOURCE =
+            " AND NVL(UPPER(TRIM(w.source)), 'X') <> 'DELIVERY' ";
 
     private ScheduleIdSupport() {}
 
@@ -66,5 +88,11 @@ public final class ScheduleIdSupport {
     public static Object[] scheduleIdBinds(String scheduleId) {
         String normalized = normalize(scheduleId);
         return new Object[] {normalized, normalized};
+    }
+
+    /** Numeric indent for {@link #WEIGHMENT_SCHEDULE_NO_EQ} / {@link #LIFTING_ORDER_ERP_INDENT_EQ}. */
+    public static Long erpIndentBind(String scheduleId) {
+        long indent = parseErpIndentAsLong(scheduleId);
+        return indent == 0L ? null : indent;
     }
 }

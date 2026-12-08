@@ -31,13 +31,38 @@ public class OracleBirdsLiftingScheduleRepository implements ScheduleRepository 
     }
 
     @Override
+    public List<LiftingSchedule> findByVehicleNo(String compactVehicleNo, ScheduleListFilter listFilter) {
+        return scheduleSqlClient.listSchedulesByVehicle(compactVehicleNo, listFilter);
+    }
+
+    @Override
     public Optional<LiftingSchedule> findByScheduleIdAndSupervisorId(String scheduleId, String supervisorId) {
         return Optional.ofNullable(scheduleSqlClient.getScheduleDetails(supervisorId, scheduleId));
     }
 
     @Override
+    public Optional<LiftingSchedule> findByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleDetailsForVehicle(compactVehicleNo, scheduleId));
+    }
+
+    @Override
     public Optional<LiftingSchedule> findForActionByScheduleIdAndSupervisorId(String scheduleId, String supervisorId) {
         return Optional.ofNullable(scheduleSqlClient.getScheduleForAction(supervisorId, scheduleId));
+    }
+
+    @Override
+    public Optional<LiftingSchedule> findForActionByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleForActionByVehicle(compactVehicleNo, scheduleId));
+    }
+
+    @Override
+    public Optional<LiftingSchedule> findForDcByScheduleIdAndSupervisorId(String scheduleId, String supervisorId) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleForDc(supervisorId, scheduleId));
+    }
+
+    @Override
+    public Optional<LiftingSchedule> findForDcByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleForDcByVehicle(compactVehicleNo, scheduleId));
     }
 
     @Override
@@ -48,6 +73,12 @@ public class OracleBirdsLiftingScheduleRepository implements ScheduleRepository 
     @Override
     public void markDownloaded(String supervisorId, String scheduleId, MarkScheduleDownloadedRequest request) {
         scheduleSqlClient.markScheduleDownloaded(supervisorId, scheduleId, request);
+    }
+
+    @Override
+    public void markDownloadedByVehicle(
+            String compactVehicleNo, String updatedBy, String scheduleId, MarkScheduleDownloadedRequest request) {
+        scheduleSqlClient.markScheduleDownloadedByVehicle(compactVehicleNo, updatedBy, scheduleId, request);
     }
 
     @Override
@@ -62,8 +93,9 @@ public class OracleBirdsLiftingScheduleRepository implements ScheduleRepository 
             String vehicleNumber,
             String driverName,
             String driverMobile,
+            String vehicleType,
             String updatedBy) {
         scheduleSqlClient.updateVehicleDetails(
-                supervisorId, scheduleId, vehicleNumber, driverName, driverMobile, updatedBy);
+                supervisorId, scheduleId, vehicleNumber, driverName, driverMobile, vehicleType, updatedBy);
     }
 }

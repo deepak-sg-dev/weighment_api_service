@@ -19,12 +19,11 @@ import com.suguna.weighment_api_service.dto.delivery.SubmitDeliveryWeighmentRequ
 import com.suguna.weighment_api_service.dto.delivery.SubmitDeliveryWeighmentRequest.PaymentInfo;
 import com.suguna.weighment_api_service.dto.delivery.SubmitDeliveryWeighmentResponse;
 import com.suguna.weighment_api_service.exception.ApiException;
-import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.exception.BusinessValidationException;
 import com.suguna.weighment_api_service.repository.DeliveryWeighmentRepository;
 import com.suguna.weighment_api_service.repository.RetailDeliveryRepository;
-import com.suguna.weighment_api_service.repository.ScheduleRepository;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
+import com.suguna.weighment_api_service.security.DeviceSessionValidator;
 import com.suguna.weighment_api_service.storage.WeighmentImageCategory;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import java.time.Instant;
@@ -45,38 +44,48 @@ public class DeliveryWeighmentService {
     private final RetailDeliveryRepository retailDeliveryRepository;
     private final WeighmentImageUploadService imageUploadService;
     private final OracleErpProperties erpProperties;
-    private final ScheduleRepository scheduleRepository;
+    private final ScheduleAccessService scheduleAccessService;
     private final ScheduleWorkflowService scheduleWorkflowService;
     private final ApiV2Properties apiV2Properties;
+    private final DeviceSessionValidator deviceSessionValidator;
 
     public DeliveryWeighmentService(
             DeliveryWeighmentRepository deliveryWeighmentRepository,
             RetailDeliveryRepository retailDeliveryRepository,
             WeighmentImageUploadService imageUploadService,
             OracleErpProperties erpProperties,
-            ScheduleRepository scheduleRepository,
+            ScheduleAccessService scheduleAccessService,
             ScheduleWorkflowService scheduleWorkflowService,
-            ApiV2Properties apiV2Properties) {
+            ApiV2Properties apiV2Properties,
+            DeviceSessionValidator deviceSessionValidator) {
         this.deliveryWeighmentRepository = deliveryWeighmentRepository;
         this.retailDeliveryRepository = retailDeliveryRepository;
         this.imageUploadService = imageUploadService;
         this.erpProperties = erpProperties;
-        this.scheduleRepository = scheduleRepository;
+        this.scheduleAccessService = scheduleAccessService;
         this.scheduleWorkflowService = scheduleWorkflowService;
         this.apiV2Properties = apiV2Properties;
+        this.deviceSessionValidator = deviceSessionValidator;
     }
 
-    @Transactional
+    @Transactional(timeout = 20)
     public StartRetailDeliveryOrderResponse startRetailDeliveryOrder(
             AuthenticatedSupervisor supervisor,
             String orderId,
             String scheduleId,
             StartRetailDeliveryOrderRequest request) {
         validateDevice(supervisor, request.getDeviceId());
-        String supervisorCode = supervisor.getSupervisor().getCode();
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
-        ensureLiftingCompleted(supervisorCode, normalizedScheduleId);
-        RetailScheduleContext schedule = loadSchedule(supervisor, scheduleId);
+        LiftingSchedule lifting = scheduleAccessService.requireLiftingForAction(supervisor, normalizedScheduleId);
+        ensureLiftingCompleted(lifting);
+        String supervisorCode =
+                lifting.getSupervisorId() != null && !lifting.getSupervisorId().isBlank()
+                        ? lifting.getSupervisorId().trim()
+                        : scheduleAccessService.liftingSupervisorCode(supervisor, normalizedScheduleId);
+        RetailScheduleContext schedule = RetailScheduleContext.builder()
+                .scheduleId(normalizedScheduleId)
+                .supervisorCode(supervisorCode)
+                .build();
         return deliveryWeighmentRepository.startDeliveryOrder(schedule, orderId.trim(), request);
     }
 
@@ -91,13 +100,16 @@ public class DeliveryWeighmentService {
         validateShopValidation(normalizedScheduleId, request);
         validatePayment(request.getPayment());
 
-        String supervisorCode = supervisor.getSupervisor().getCode();
-        ensureLiftingCompleted(supervisorCode, normalizedScheduleId);
-
-        RetailScheduleContext schedule = loadSchedule(supervisor, request.getScheduleId());
-        if (scheduleWorkflowService.isDeliveryStepEnabled(normalizedScheduleId, WeighmentWorkflowStep.OTP_VALIDATION)) {
-            validateRetailerOtp(schedule, request.getOrderId(), extractOtp(request));
-        }
+        LiftingSchedule lifting = scheduleAccessService.requireLiftingForAction(supervisor, normalizedScheduleId);
+        ensureLiftingCompleted(lifting);
+        String supervisorCode =
+                lifting.getSupervisorId() != null && !lifting.getSupervisorId().isBlank()
+                        ? lifting.getSupervisorId().trim()
+                        : scheduleAccessService.liftingSupervisorCode(supervisor, normalizedScheduleId);
+        RetailScheduleContext schedule = RetailScheduleContext.builder()
+                .scheduleId(normalizedScheduleId)
+                .supervisorCode(supervisorCode)
+                .build();
 
         return deliveryWeighmentRepository.submitWeighment(schedule, request);
     }
@@ -183,10 +195,11 @@ public class DeliveryWeighmentService {
                 .build();
     }
 
-    private void ensureLiftingCompleted(String supervisorCode, String scheduleId) {
-        LiftingSchedule schedule = scheduleRepository
-                .findByScheduleIdAndSupervisorId(scheduleId, supervisorCode)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Schedule not found: " + scheduleId));
+    private void ensureLiftingCompleted(AuthenticatedSupervisor session, String scheduleId) {
+        ensureLiftingCompleted(scheduleAccessService.requireLiftingForAction(session, scheduleId));
+    }
+
+    private void ensureLiftingCompleted(LiftingSchedule schedule) {
         if (schedule.getStatus() == ScheduleStatus.COMPLETED) {
             return;
         }
@@ -200,11 +213,7 @@ public class DeliveryWeighmentService {
     }
 
     private RetailScheduleContext loadSchedule(AuthenticatedSupervisor supervisor, String scheduleId) {
-        if (scheduleId == null || scheduleId.isBlank()) {
-            throw new BadRequestException("scheduleId is required");
-        }
-        return retailDeliveryRepository.loadRetailSchedule(
-                supervisor.getSupervisor().getCode(), ScheduleIdSupport.normalize(scheduleId));
+        return scheduleAccessService.loadRetailSchedule(supervisor, scheduleId);
     }
 
     private void validateRetailSaleType(SubmitDeliveryWeighmentRequest request) {
@@ -254,7 +263,7 @@ public class DeliveryWeighmentService {
     }
 
     private void validatePayment(PaymentInfo payment) {
-        if (payment == null || payment.getCollectionType() == null) {
+        if (payment == null || payment.getCollectionType() == null || payment.getCollectionType().isBlank()) {
             return;
         }
         String type = payment.getCollectionType().trim().toUpperCase(Locale.ROOT);
@@ -288,34 +297,12 @@ public class DeliveryWeighmentService {
         }
     }
 
-    private void validateRetailerOtp(RetailScheduleContext schedule, String orderId, String retailerOtp) {
-        RetailRetailerOtpValidation.validate(
-                erpProperties, retailDeliveryRepository.resolveRetailerOtp(schedule, orderId), retailerOtp);
-    }
-
-    private static String extractOtp(SubmitDeliveryWeighmentRequest request) {
-        if (request.getShopValidation() == null) {
-            return null;
-        }
-        String payload = request.getShopValidation().getOtpOrQrPayload();
-        if (payload == null || payload.isBlank()) {
-            return null;
-        }
-        String trimmed = payload.trim();
-        if (trimmed.length() <= 8 && trimmed.chars().allMatch(Character::isDigit)) {
-            return trimmed;
-        }
-        return trimmed;
-    }
-
     private void validateDevice(AuthenticatedSupervisor supervisor, String deviceId) {
-        if (deviceId == null || !supervisor.getDeviceId().equals(deviceId.trim())) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "deviceId does not match authenticated session");
-        }
+        deviceSessionValidator.requireMatches(supervisor, deviceId);
     }
 
     private void validateSupervisor(AuthenticatedSupervisor supervisor, String supervisorId) {
-        if (supervisorId == null || supervisorId.isBlank()) {
+        if (supervisorId == null || supervisorId.isBlank() || supervisor.isDriver()) {
             return;
         }
         String code = supervisor.getSupervisor().getCode();

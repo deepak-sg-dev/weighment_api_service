@@ -1,8 +1,6 @@
 package com.suguna.weighment_api_service.service;
 
-import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.constants.ErrorCode;
-import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDcDocumentDto;
 import com.suguna.weighment_api_service.constants.ScheduleStatus;
 import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.dto.weighment.schedule.MarkScheduleDownloadedRequest;
@@ -18,47 +16,60 @@ import com.suguna.weighment_api_service.exception.ApiException;
 import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.exception.ConflictException;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
+import com.suguna.weighment_api_service.config.OracleErpProperties;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleAdminConfigDto;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDeliveryDto;
+import com.suguna.weighment_api_service.integration.oracle.AdminCfgSqlClient;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailDto;
-import com.suguna.weighment_api_service.integration.oracle.ScheduleDcAddressSqlClient;
+import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.integration.oracle.ScheduleOtpSqlClient;
 import com.suguna.weighment_api_service.mapper.ScheduleMapper;
-import com.suguna.weighment_api_service.repository.ItemGstRepository;
 import com.suguna.weighment_api_service.repository.ScheduleRepository;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
-import com.suguna.weighment_api_service.util.DcItemCodeSupport;
-import com.suguna.weighment_api_service.util.RegisteredOfficeAddressSupport;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
+import com.suguna.weighment_api_service.util.VehicleRegistrationSupport;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 @Service
 public class ScheduleService {
 
+    private static final Executor DETAIL_IO = Executors.newFixedThreadPool(4, runnable -> {
+        Thread thread = new Thread(runnable, "schedule-detail");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final ScheduleRepository scheduleRepository;
     private final ScheduleRetailEnrichmentService retailEnrichmentService;
+    private final ScheduleDcDocumentService scheduleDcDocumentService;
     private final ScheduleOtpSqlClient scheduleOtpSqlClient;
     private final ScheduleWorkflowService scheduleWorkflowService;
-    private final ItemGstRepository itemGstRepository;
-    private final ScheduleDcAddressSqlClient scheduleDcAddressSqlClient;
+    private final AdminCfgSqlClient adminCfgSqlClient;
     private final OracleErpProperties erpProperties;
 
     public ScheduleService(
             ScheduleRepository scheduleRepository,
             ScheduleRetailEnrichmentService retailEnrichmentService,
+            ScheduleDcDocumentService scheduleDcDocumentService,
             ScheduleOtpSqlClient scheduleOtpSqlClient,
             ScheduleWorkflowService scheduleWorkflowService,
-            ItemGstRepository itemGstRepository,
-            ScheduleDcAddressSqlClient scheduleDcAddressSqlClient,
+            AdminCfgSqlClient adminCfgSqlClient,
             OracleErpProperties erpProperties) {
         this.scheduleRepository = scheduleRepository;
         this.retailEnrichmentService = retailEnrichmentService;
+        this.scheduleDcDocumentService = scheduleDcDocumentService;
         this.scheduleOtpSqlClient = scheduleOtpSqlClient;
         this.scheduleWorkflowService = scheduleWorkflowService;
-        this.itemGstRepository = itemGstRepository;
-        this.scheduleDcAddressSqlClient = scheduleDcAddressSqlClient;
+        this.adminCfgSqlClient = adminCfgSqlClient;
         this.erpProperties = erpProperties;
     }
 
@@ -81,15 +92,28 @@ public class ScheduleService {
         }
 
         String supervisorCode = supervisor.getSupervisor().getCode();
-        List<LiftingSchedule> schedules = scheduleRepository.findBySupervisorIdAndStatusIn(
-                supervisorCode, statusFilter.statuses(), listFilter, statusFilter.isIncludeAll());
+        List<LiftingSchedule> schedules;
+        if (supervisor.isDriver()) {
+            String plate = requireDriverVehicleNo(supervisor);
+            schedules = scheduleRepository.findByVehicleNo(plate, listFilter);
+        } else {
+            schedules = scheduleRepository.findBySupervisorIdAndStatusIn(
+                    supervisorCode, statusFilter.statuses(), listFilter, statusFilter.isIncludeAll());
+        }
 
         List<String> retailScheduleIds = schedules.stream()
                 .filter(retailEnrichmentService::isRetail)
                 .map(LiftingSchedule::getScheduleId)
                 .toList();
+        String retailScopeCode = supervisor.isDriver()
+                ? schedules.stream()
+                        .map(LiftingSchedule::getSupervisorId)
+                        .filter(code -> code != null && !code.isBlank())
+                        .findFirst()
+                        .orElse(supervisorCode)
+                : supervisorCode;
         var retailOrdersBySchedule =
-                retailEnrichmentService.loadListOrdersBatch(supervisorCode, retailScheduleIds);
+                retailEnrichmentService.loadListOrdersBatch(retailScopeCode, retailScheduleIds);
 
         List<ScheduleSummaryDto> summaries = schedules.stream()
                 .map(schedule -> {
@@ -111,23 +135,37 @@ public class ScheduleService {
 
     public ScheduleDetailResponse getScheduleDetails(AuthenticatedSupervisor supervisor, String scheduleId) {
         LiftingSchedule schedule = loadSchedule(supervisor, scheduleId);
-        String supervisorCode = supervisor.getSupervisor().getCode();
+        String liftingSupervisor =
+                schedule.getSupervisorId() != null && !schedule.getSupervisorId().isBlank()
+                        ? schedule.getSupervisorId()
+                        : supervisor.getSupervisor().getCode();
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
-        var deliveries = retailEnrichmentService.loadDetailDeliveries(supervisorCode, schedule);
+        ScheduleAdminConfigDto adminConfig = applyAdminConfig(schedule);
+        CompletableFuture<List<ScheduleDeliveryDto>> deliveriesF = CompletableFuture.supplyAsync(
+                () -> retailEnrichmentService.loadDetailDeliveries(liftingSupervisor, schedule), DETAIL_IO);
+        CompletableFuture<Optional<ScheduleOtpSqlClient.ScheduleOtpRow>> otpF = CompletableFuture.supplyAsync(
+                () -> scheduleOtpSqlClient.findOtpContext(liftingSupervisor, schedule.getScheduleId()),
+                DETAIL_IO);
+        CompletableFuture<WeighmentDcResponse> dcF = CompletableFuture.supplyAsync(
+                () -> scheduleDcDocumentService.getLiftingDc(supervisor, schedule), DETAIL_IO);
+        List<ScheduleDeliveryDto> deliveries = join(deliveriesF);
         String deliveryStatus = resolveScheduleDeliveryStatus(
                 schedule, saleType, retailEnrichmentService.resolveDeliveryStatus(deliveries, saleType));
         ScheduleDetailDto detail = ScheduleMapper.toDetail(
                 schedule, saleType, deliveries, deliveryStatus, supervisor.getSupervisor());
-        scheduleOtpSqlClient
-                .findOtpContext(supervisorCode, schedule.getScheduleId())
-                .ifPresent(row -> detail.setOtp(
-                        ScheduleMapper.toOtpDetail(row, schedule, saleType, scheduleWorkflowService)));
+        if (adminConfig != null) {
+            detail.getRules().setConfig(adminConfig);
+        }
+        join(otpF).ifPresent(row -> detail.setOtp(
+                ScheduleMapper.toOtpDetail(row, schedule, saleType, scheduleWorkflowService)));
         if (detail.getOtp() == null && "RETAIL".equals(saleType)) {
             detail.setOtp(ScheduleMapper.emptyOtpDetail(schedule, saleType, scheduleWorkflowService));
         }
-        detail.setWorkflow(scheduleWorkflowService.resolveForSaleType(saleType));
-        applyItemGstToDc(detail, schedule);
-        applyDcAddresses(detail, schedule);
+        detail.setWorkflow(
+                supervisor.isDriver()
+                        ? scheduleWorkflowService.resolveForDriver()
+                        : scheduleWorkflowService.resolveForSaleType(saleType));
+        detail.setDc(join(dcF));
         return ScheduleDetailResponse.success(detail);
     }
 
@@ -138,8 +176,17 @@ public class ScheduleService {
         validateDevice(supervisor, request.getDeviceId());
         LiftingSchedule schedule = loadScheduleForMutation(supervisor, scheduleId);
         ensureNotClosed(schedule);
-        scheduleRepository.markDownloaded(supervisor.getSupervisor().getCode(), scheduleId, request);
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        if (supervisor.isDriver()) {
+            String plate = requireDriverVehicleNo(supervisor);
+            String updatedBy =
+                    schedule.getSupervisorId() != null && !schedule.getSupervisorId().isBlank()
+                            ? schedule.getSupervisorId()
+                            : plate;
+            scheduleRepository.markDownloadedByVehicle(plate, updatedBy, normalizedScheduleId, request);
+        } else {
+            scheduleRepository.markDownloaded(supervisor.getSupervisor().getCode(), scheduleId, request);
+        }
         return ScheduleActionResponse.success(
                 normalizedScheduleId, ScheduleStatus.DOWNLOADED.name(), "Schedule marked as downloaded");
     }
@@ -148,6 +195,7 @@ public class ScheduleService {
             AuthenticatedSupervisor supervisor,
             String scheduleId,
             StartScheduleRequest request) {
+        rejectDriverMutation(supervisor);
         validateDevice(supervisor, request.getDeviceId());
         LiftingSchedule schedule = loadScheduleForMutation(supervisor, scheduleId);
         ensureNotClosed(schedule);
@@ -162,6 +210,34 @@ public class ScheduleService {
                 normalizedScheduleId, ScheduleStatus.IN_PROGRESS.name(), "Schedule started");
     }
 
+    /**
+     * Fills {@code rules.config} from {@code SUG_MAI_ADMIN_CFG}. When a value is present,
+     * {@code GPS_VARIANCE_LIMIT} replaces {@code farm.geofenceRadiusMeters} and
+     * {@code WEIGHT_TOLERANCE_LIMIT} replaces {@code rules.toleranceMin} and
+     * {@code rules.toleranceMax}. A null value leaves the current field (geofence default 200,
+     * or lifting {@code AVG_WT_LOW} / {@code AVG_WT_HIGH}).
+     */
+    private ScheduleAdminConfigDto applyAdminConfig(LiftingSchedule schedule) {
+        ScheduleAdminConfigDto config = adminCfgSqlClient
+                .findEffective(erpProperties.getApplicationCode(), schedule.getBranchId())
+                .orElse(null);
+        if (config != null && config.getGpsVarianceLimit() != null) {
+            schedule.setGeofenceRadiusMeters(config.getGpsVarianceLimit().intValue());
+        }
+        applyWeightTolerance(schedule, config);
+        return config;
+    }
+
+    /** Symmetric band: the configured limit is both the low and high tolerance. {@code 0} is kept. */
+    static void applyWeightTolerance(LiftingSchedule schedule, ScheduleAdminConfigDto config) {
+        if (config == null || config.getWeightToleranceLimit() == null) {
+            return;
+        }
+        double limit = config.getWeightToleranceLimit().doubleValue();
+        schedule.setToleranceMin(limit);
+        schedule.setToleranceMax(limit);
+    }
+
     private LiftingSchedule loadSchedule(AuthenticatedSupervisor supervisor, String scheduleId) {
         return loadSchedule(supervisor, scheduleId, false);
     }
@@ -173,6 +249,16 @@ public class ScheduleService {
     private LiftingSchedule loadSchedule(
             AuthenticatedSupervisor supervisor, String scheduleId, boolean lightweight) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        if (supervisor.isDriver()) {
+            String plate = requireDriverVehicleNo(supervisor);
+            return scheduleRepository
+                    .findByScheduleIdAndVehicleNo(normalizedScheduleId, plate)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Schedule not found with id: "
+                                    + normalizedScheduleId
+                                    + " for vehicle "
+                                    + plate));
+        }
         String supervisorCode = supervisor.getSupervisor().getCode();
         var found = lightweight
                 ? scheduleRepository.findForActionByScheduleIdAndSupervisorId(normalizedScheduleId, supervisorCode)
@@ -184,6 +270,21 @@ public class ScheduleService {
                         + supervisorCode
                         + ". For ids containing '/' (e.g. 211342644/1.1), call GET /weighment/schedules/detail?scheduleId=... "
                         + "instead of a path segment, or URL-encode the slash as %2F."));
+    }
+
+    private static void rejectDriverMutation(AuthenticatedSupervisor supervisor) {
+        if (supervisor.isDriver()) {
+            throw new ApiException(
+                    ErrorCode.FORBIDDEN, "Driver login can only view delivery schedules.");
+        }
+    }
+
+    private static String requireDriverVehicleNo(AuthenticatedSupervisor supervisor) {
+        String plate = VehicleRegistrationSupport.normalizeOrNull(supervisor.getVehicleNo());
+        if (plate == null) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "Driver token is missing vehicleNo. Login again.");
+        }
+        return plate;
     }
 
     private void validateDevice(AuthenticatedSupervisor supervisor, String deviceId) {
@@ -217,74 +318,6 @@ public class ScheduleService {
         return retailAggregated;
     }
 
-    private void applyDcAddresses(ScheduleDetailDto detail, LiftingSchedule schedule) {
-        scheduleDcAddressSqlClient
-                .findBranchAddress(schedule.getBranchId(), schedule.getBranchCode())
-                .ifPresent(address -> {
-                    ScheduleMapper.applyBranchAddress(detail.getBranch(), address);
-                    if (address.regionCode() != null) {
-                        ScheduleMapper.applyDcRegionCompany(ensureDc(detail), address.regionCode(), null);
-                    }
-                });
-        scheduleDcAddressSqlClient
-                .findRegisteredOffice(schedule.getBranchId(), schedule.getBranchCode())
-                .map(RegisteredOfficeAddressSupport::parse)
-                .ifPresent(office -> ScheduleMapper.applyRegisteredOffice(ensureDc(detail), office));
-        if (detail.getCustomer() == null || detail.getCustomer().getCode() == null) {
-            return;
-        }
-        scheduleDcAddressSqlClient
-                .findIndentCustomerAddress(detail.getCustomer().getCode(), detail.getCustomer().getLocation())
-                .ifPresent(address -> {
-                    ScheduleMapper.applyCustomerAddress(detail.getCustomer(), address);
-                    if (address.gstNo() == null) {
-                        return;
-                    }
-                    ScheduleDcDocumentDto dc = ensureDc(detail);
-                    if (dc.getTraderGstNo() == null) {
-                        dc.setTraderGstNo(address.gstNo());
-                    }
-                });
-    }
-
-    private static ScheduleDcDocumentDto ensureDc(ScheduleDetailDto detail) {
-        ScheduleDcDocumentDto dc = detail.getDc();
-        if (dc == null) {
-            dc = ScheduleDcDocumentDto.empty();
-            detail.setDc(dc);
-        }
-        return dc;
-    }
-
-    private void applyItemGstToDc(ScheduleDetailDto detail, LiftingSchedule schedule) {
-        String itemCode = DcItemCodeSupport.resolveSegment1(schedule, erpProperties);
-        Long organizationId = DcItemCodeSupport.parseOrganizationId(schedule.getBranchId());
-        String breed = firstNonBlank(schedule.getProductName(), schedule.getOperationType());
-        itemGstRepository
-                .find(itemCode, organizationId, schedule.getBranchCode(), breed)
-                .ifPresent(info -> {
-                    ScheduleDcDocumentDto dc = ensureDc(detail);
-                    if (info.hsnCode() != null) {
-                        dc.setHsnCode(info.hsnCode());
-                    }
-                    if (info.taxCode() != null) {
-                        dc.setTaxCode(info.taxCode());
-                    }
-                });
-    }
-
-    private static String firstNonBlank(String... values) {
-        if (values == null) {
-            return null;
-        }
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value.trim();
-            }
-        }
-        return null;
-    }
-
     private static boolean liftingAllowsRetailDeliveryProgress(LiftingSchedule schedule) {
         if (schedule.getLiftingStatus() != null && !schedule.getLiftingStatus().isBlank()) {
             String normalized = schedule.getLiftingStatus().trim().toUpperCase(Locale.ROOT);
@@ -292,5 +325,17 @@ public class ScheduleService {
         }
         ScheduleStatus status = schedule.getStatus();
         return status == ScheduleStatus.IN_PROGRESS || status == ScheduleStatus.COMPLETED;
+    }
+
+    private static <T> T join(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw ex;
+        }
     }
 }
