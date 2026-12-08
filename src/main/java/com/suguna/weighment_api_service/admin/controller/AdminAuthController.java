@@ -11,6 +11,7 @@ import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.AuthService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,34 +24,46 @@ import org.springframework.web.bind.annotation.*;
 public class AdminAuthController {
 
     @Autowired
-    private AuthService authService;
+    @Qualifier("onlineAuthService")
+    private AuthService onlineAuthService;
+
+    @Autowired
+    @Qualifier("offlineAuthService")
+    private AuthService offlineAuthService;
+
+    private AuthService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineAuthService : onlineAuthService;
+    }
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponseDTO>> login(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestBody LoginRequestDTO request) {
 
         return Response.success(
                 "Login successful",
-                authService.login(request)
+                resolveService(dbMode).login(request)
         );
     }
 
     @PostMapping("/refresh-token")
     public ResponseEntity<ApiResponse<LoginResponseDTO>> refreshToken(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestBody RefreshTokenRequestDTO request) {
 
         return Response.success(
                 "Token refreshed successfully",
-                authService.refreshToken(request)
+                resolveService(dbMode).refreshToken(request)
         );
     }
 
     @PostMapping("/change-password/{userId}")
     public ResponseEntity<ApiResponse<String>> changePassword(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long userId,
             @RequestBody ChangePasswordRequestDTO request) {
 
-        authService.changePassword(userId, request);
+        resolveService(dbMode).changePassword(userId, request);
 
         return Response.success(
                 "Password changed successfully",
@@ -60,19 +73,21 @@ public class AdminAuthController {
 
     @GetMapping("/current-user/{userId}")
     public ResponseEntity<ApiResponse<CurrentUserResponseDTO>> getCurrentUser(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long userId) {
 
         return Response.success(
                 "Current user details fetched successfully",
-                authService.getCurrentUser(userId)
+                resolveService(dbMode).getCurrentUser(userId)
         );
     }
 
     @PostMapping("/logout/{userId}")
     public ResponseEntity<ApiResponse<String>> logout(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long userId) {
 
-        authService.logout(userId);
+        resolveService(dbMode).logout(userId);
 
         return Response.success(
                 "Logout successful",
@@ -82,9 +97,10 @@ public class AdminAuthController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<String>> forgotPassword(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestBody ForgotPasswordRequestDTO request) {
 
-        authService.forgotPassword(request.getUsername());
+        resolveService(dbMode).forgotPassword(request.getUsername());
 
         return Response.success(
                 "Password reset request submitted",

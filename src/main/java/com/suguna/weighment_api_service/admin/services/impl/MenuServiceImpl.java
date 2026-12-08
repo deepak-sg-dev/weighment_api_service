@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
-@Service
+@Service("onlineAdminMenuService")
 public class MenuServiceImpl implements MenuService {
 
     private static final String APP_NAME = "WMT_APP";

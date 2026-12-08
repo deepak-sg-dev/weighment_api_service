@@ -3,14 +3,11 @@ package com.suguna.weighment_api_service.admin.controller;
 import com.suguna.weighment_api_service.admin.dtos.responses.*;
 import com.suguna.weighment_api_service.admin.services.MasterService;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/admin/masters")
@@ -21,64 +18,74 @@ import java.util.List;
 public class MasterController {
 
     @Autowired
-    private MasterService masterService;
+    @Qualifier("onlineMasterService")
+    private MasterService onlineService;
+
+    @Autowired
+    @Qualifier("offlineMasterService")
+    private MasterService offlineService;
+
+    private MasterService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineService : onlineService;
+    }
 
     @GetMapping("/branches")
-    public ResponseEntity<List<BranchDropdownDTO>>
-    getBranches() {
+    public ResponseEntity<List<BranchDropdownDTO>> getBranches(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode) {
 
         return ResponseEntity.ok(
-                masterService.getBranches());
+                resolveService(dbMode).getBranches());
     }
 
     @GetMapping("/traders")
-    public ResponseEntity<List<TraderDropdownDTO>>
-    getTraders(
+    public ResponseEntity<List<TraderDropdownDTO>> getTraders(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam Long branchId) {
 
         return ResponseEntity.ok(
-                masterService.getTraders(branchId));
+                resolveService(dbMode).getTraders(branchId));
     }
 
     @GetMapping("/trader-depots")
-    public ResponseEntity<List<TraderDepotDropdownDTO>>
-    getTraderDepots(
+    public ResponseEntity<List<TraderDepotDropdownDTO>> getTraderDepots(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam Long traderId) {
 
         return ResponseEntity.ok(
-                masterService.getTraderDepots(traderId));
+                resolveService(dbMode).getTraderDepots(traderId));
     }
 
     @GetMapping("/vehicles")
-    public ResponseEntity<List<VehicleDropdownDTO>>
-    getVehicles(
+    public ResponseEntity<List<VehicleDropdownDTO>> getVehicles(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam Long branchId) {
 
         return ResponseEntity.ok(
-                masterService.getVehicles(branchId));
+                resolveService(dbMode).getVehicles(branchId));
     }
 
     @GetMapping("/farmers")
-    public ResponseEntity<List<FarmerDropdownDTO>>
-    getFarmers(
+    public ResponseEntity<List<FarmerDropdownDTO>> getFarmers(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam Long branchId) {
 
         return ResponseEntity.ok(
-                masterService.getFarmers(branchId));
+                resolveService(dbMode).getFarmers(branchId));
     }
 
     @GetMapping("/supervisors")
-    public ResponseEntity<List<SupervisorDropdownDTO>>
-    getSupervisors(
+    public ResponseEntity<List<SupervisorDropdownDTO>> getSupervisors(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam Long branchId) {
 
         return ResponseEntity.ok(
-                masterService.getSupervisors(branchId));
+                resolveService(dbMode).getSupervisors(branchId));
     }
 
     @GetMapping("/regions")
-    public List<RegionDropdownDTO> getRegions() {
+    public List<RegionDropdownDTO> getRegions(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode) {
 
-        return masterService.getRegions();
+        return resolveService(dbMode).getRegions();
     }
 }

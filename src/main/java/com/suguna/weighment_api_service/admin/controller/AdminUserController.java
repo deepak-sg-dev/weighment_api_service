@@ -9,6 +9,7 @@ import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.UserService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,10 +22,20 @@ import org.springframework.web.bind.annotation.*;
 public class AdminUserController {
 
     @Autowired
-    private UserService userService;
+    @Qualifier("onlineUserService")
+    private UserService onlineUserService;
+
+    @Autowired
+    @Qualifier("offlineUserService")
+    private UserService offlineUserService;
+
+    private UserService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineUserService : onlineUserService;
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<UserListResponseDTO>> getUsers(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer limit,
             @RequestParam(required = false) String search,
@@ -34,25 +45,27 @@ public class AdminUserController {
 
         return Response.success(
                 "Users fetched successfully",
-                userService.getUsers(page, limit, search, userType, roleId, status)
+                resolveService(dbMode).getUsers(page, limit, search, userType, roleId, status)
         );
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<UserListItemDTO>> getUserById(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long id) {
 
         return Response.success(
                 "User details fetched successfully",
-                userService.getUserById(id)
+                resolveService(dbMode).getUserById(id)
         );
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<String>> createUser(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestBody CreateUserRequestDTO request) {
 
-        userService.createUser(request);
+        resolveService(dbMode).createUser(request);
 
         return Response.success(
                 "User created successfully",
@@ -62,10 +75,11 @@ public class AdminUserController {
 
     @PatchMapping("/{id}")
     public ResponseEntity<ApiResponse<String>> updateUser(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @PathVariable Long id,
             @RequestBody UpdateUserRequestDTO request) {
 
-        userService.updateUser(id, request);
+        resolveService(dbMode).updateUser(id, request);
 
         return Response.success(
                 "User updated successfully",

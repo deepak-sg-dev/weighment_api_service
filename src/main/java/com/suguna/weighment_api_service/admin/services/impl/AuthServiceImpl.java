@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
-@Service
+@Service("onlineAuthService")
 public class AuthServiceImpl implements AuthService {
 
     @Autowired

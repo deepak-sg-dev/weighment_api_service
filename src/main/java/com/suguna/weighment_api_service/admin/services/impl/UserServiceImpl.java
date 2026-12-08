@@ -1,27 +1,26 @@
 package com.suguna.weighment_api_service.admin.services.impl;
 
+import com.suguna.weighment_api_service.admin.dtos.requests.CreateUserRequestDTO;
 import com.suguna.weighment_api_service.admin.dtos.requests.UpdateUserRequestDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserListItemDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserSummaryDTO;
-import com.suguna.weighment_api_service.admin.dtos.requests.UpdateDeviceRequestDTO;
 import com.suguna.weighment_api_service.admin.entities.AppUser;
 import com.suguna.weighment_api_service.admin.entities.Role;
-import com.suguna.weighment_api_service.admin.dtos.requests.CreateUserRequestDTO;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import java.util.Date;
 import com.suguna.weighment_api_service.admin.repositories.AppUserRepository;
 import com.suguna.weighment_api_service.admin.repositories.RoleRepository;
 import com.suguna.weighment_api_service.admin.services.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-@Service
+@Service("onlineUserService")
 public class UserServiceImpl implements UserService {
 
     private static final String APP_NAME = "WMT_APP";
@@ -31,6 +30,7 @@ public class UserServiceImpl implements UserService {
 
     @Autowired
     private RoleRepository roleRepository;
+
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Override
@@ -176,6 +176,20 @@ public class UserServiceImpl implements UserService {
         dto.setCreatedAt(user.getCreatedAt());
         return dto;
     }
+
+    private String resolveBranchId(Object branchId, List<Object> branchIds) {
+        if (branchIds != null && !branchIds.isEmpty()) {
+            return branchIds.stream()
+                    .filter(b -> b != null && !String.valueOf(b).isBlank())
+                    .map(b -> String.valueOf(b).trim())
+                    .collect(Collectors.joining(","));
+        }
+        if (branchId != null && !String.valueOf(branchId).isBlank()) {
+            return String.valueOf(branchId).trim();
+        }
+        return null;
+    }
+
     @Override
     public void createUser(CreateUserRequestDTO request) {
 
@@ -204,19 +218,28 @@ public class UserServiceImpl implements UserService {
         user.setName(request.getName().trim());
 
         if (request.getMobile() != null && !request.getMobile().isBlank()) {
-            user.setMobile(Long.valueOf(request.getMobile()));
+            String digitsOnly = request.getMobile().replaceAll("[^0-9]", "");
+            if (!digitsOnly.isEmpty()) {
+                user.setMobile(Long.valueOf(digitsOnly));
+            }
         }
 
-        user.setEmail(request.getEmail());
+        user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
 
+        // Keep APP_NAME ("WMT_APP") so getUsers() continues to list created users
         user.setApplication(APP_NAME);
 
+        // Save User Type selected in UI (e.g., EMPLOYEE, ADMIN, PARTNER)
+        if (request.getUserType() != null && !request.getUserType().isBlank()) {
+            user.setUserType(request.getUserType().trim().toUpperCase());
+        }
+
         user.setRoleId(request.getRoleId());
-        user.setBranchId(
-                request.getBranchId() != null
-                        ? String.valueOf(request.getBranchId())
-                        : null
-        );
+
+        String resolvedBranch = resolveBranchId(request.getBranchId(), request.getBranchIds());
+        if (resolvedBranch != null) {
+            user.setBranchId(resolvedBranch);
+        }
 
         user.setPassword(passwordEncoder.encode(request.getPassword()));
 
@@ -241,29 +264,32 @@ public class UserServiceImpl implements UserService {
         AppUser user = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        if (request.getName() != null) {
+        if (request.getName() != null && !request.getName().isBlank()) {
             user.setName(request.getName().trim());
         }
 
-        if (request.getMobile() != null
-                && !request.getMobile().isBlank()) {
-            user.setMobile(Long.valueOf(request.getMobile()));
+        if (request.getMobile() != null && !request.getMobile().isBlank()) {
+            String digitsOnly = request.getMobile().replaceAll("[^0-9]", "");
+            if (!digitsOnly.isEmpty()) {
+                user.setMobile(Long.valueOf(digitsOnly));
+            }
         }
 
         if (request.getEmail() != null) {
-            user.setEmail(request.getEmail());
+            user.setEmail(request.getEmail().trim());
         }
 
         if (request.getRoleId() != null) {
             user.setRoleId(request.getRoleId());
         }
 
-        if (request.getBranchId() != null) {
-            user.setBranchId(String.valueOf(request.getBranchId()));
+        String resolvedBranch = resolveBranchId(request.getBranchId(), request.getBranchIds());
+        if (resolvedBranch != null) {
+            user.setBranchId(resolvedBranch);
         }
 
-        if (request.getUserType() != null) {
-            user.setUserType(request.getUserType());
+        if (request.getUserType() != null && !request.getUserType().isBlank()) {
+            user.setUserType(request.getUserType().trim().toUpperCase());
         }
 
         if (request.getActive() != null) {
