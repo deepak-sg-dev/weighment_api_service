@@ -5,7 +5,7 @@ import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.NewScheduleService;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,11 +17,19 @@ import org.springframework.web.bind.annotation.*;
 )
 public class ScheduleController {
 
-    @Autowired
-    private NewScheduleService newScheduleService;
+    private final NewScheduleService onlineNewScheduleService;
+    private final NewScheduleService offlineNewScheduleService;
+
+    public ScheduleController(
+            @Qualifier("onlineNewScheduleService") NewScheduleService onlineNewScheduleService,
+            @Qualifier("offlineNewScheduleService") NewScheduleService offlineNewScheduleService) {
+        this.onlineNewScheduleService = onlineNewScheduleService;
+        this.offlineNewScheduleService = offlineNewScheduleService;
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<NewScheduleListResponseDTO>> getSchedules(
+            @RequestHeader(value = "X-DB-Mode", required = false) String dbMode,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer limit,
             @RequestParam(required = false) String search,
@@ -33,9 +41,13 @@ public class ScheduleController {
             @RequestParam(required = false) String pickupDate,
             @RequestParam(required = false) String status) {
 
+        NewScheduleService activeService = "OFFLINE".equalsIgnoreCase(dbMode)
+                ? offlineNewScheduleService
+                : onlineNewScheduleService;
+
         return Response.success(
                 "Schedules fetched successfully",
-                newScheduleService.getSchedules(
+                activeService.getSchedules(
                         page,
                         limit,
                         search,

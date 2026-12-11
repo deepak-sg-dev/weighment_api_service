@@ -28,6 +28,9 @@ public class BirdsLiftingOrderEntity_1 {
     @Column(name = "DI_CREATION_DATE")
     private LocalDateTime diCreationDate;
 
+    @Column(name = "ORDER_REQUEST_DATE")
+    private LocalDateTime orderRequestDate;
+
     @Column(name = "MOBILE_ORDER_NO")
     private String mobileOrderNo;
 
@@ -39,6 +42,9 @@ public class BirdsLiftingOrderEntity_1 {
 
     @Column(name = "LIFTING_STATUS")
     private String liftingStatus;
+
+    @Column(name = "DELIVERY_STATUS")
+    private String deliveryStatus;
 
     @Column(name = "ORDERTYPE")
     private String orderType;
@@ -59,7 +65,7 @@ public class BirdsLiftingOrderEntity_1 {
     private String branchCode;
 
     @Column(name = "MOBILEUSEREMPID")
-    private Long mobileUserEmpId;
+    private String mobileUserEmpId;
 
     @Column(name = "CUSTOMERCODE")
     private Long customerCode;

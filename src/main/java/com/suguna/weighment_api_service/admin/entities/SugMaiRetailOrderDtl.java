@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -35,4 +36,10 @@ public class SugMaiRetailOrderDtl {
 
     @Column(name = "DELV_STATUS")
     private String delvStatus;
+
+    @Column(name = "DELV_START_DT")
+    private LocalDateTime delvStartDt;
+
+    @Column(name = "DELV_END_DT")
+    private LocalDateTime delvEndDt;
 }

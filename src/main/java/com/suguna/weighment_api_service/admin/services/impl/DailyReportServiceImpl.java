@@ -49,7 +49,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
-@Service
+@Service("onlineDailyReportService")
 @RequiredArgsConstructor
 public class DailyReportServiceImpl implements DailyReportService {
 

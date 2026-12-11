@@ -19,6 +19,9 @@ public final class ReportScheduleSpecification_1 {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
+            // 0. Filter strictly by SOURCE = 'RETAIL' at database level
+            predicates.add(cb.equal(root.get("source"), "RETAIL"));
+
             // 1. Indexed DI_CREATION_DATE window + exact CREATION_DATE filter
             if (filter.getFromDate() != null && filter.getToDate() != null) {
                 predicates.add(cb.between(
@@ -83,12 +86,14 @@ public final class ReportScheduleSpecification_1 {
                 }
             }
 
-            // 5. Branch Filter
+            // 5. Branch Filter (use exact match when full branchCode is passed so Oracle can use branch index)
             if (StringUtils.hasText(filter.getBranchCode())) {
-                predicates.add(cb.like(
-                        cb.upper(root.get("branchCode")),
-                        filter.getBranchCode().trim().toUpperCase() + "%"
-                ));
+                String branch = filter.getBranchCode().trim().toUpperCase();
+                if (branch.length() == 3) {
+                    predicates.add(cb.equal(root.get("branchCode"), branch));
+                } else {
+                    predicates.add(cb.like(cb.upper(root.get("branchCode")), branch + "%"));
+                }
             }
 
             if (query != null && Long.class != query.getResultType()) {

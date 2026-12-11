@@ -49,9 +49,11 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
                         LOWER(d.emp_name) LIKE ? OR
                         LOWER(d.emp_code) LIKE ? OR
                         LOWER(d.contact_number) LIKE ? OR
-                        LOWER(CAST(d.device_id AS TEXT)) LIKE ?
+                        LOWER(CAST(d.device_id AS TEXT)) LIKE ? OR
+                        LOWER(COALESCE(d.line_id, '')) LIKE ?
                     )
                     """);
+            params.add(keyword);
             params.add(keyword);
             params.add(keyword);
             params.add(keyword);
@@ -69,7 +71,7 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
         int offset = (page - 1) * limit;
         String dataSql = """
                 SELECT d.emp_code, d.emp_name, d.organization_id, o.branch_name,
-                       d.contact_number, d.device_id, d.status
+                       d.contact_number, d.device_id, d.line_id, d.status
                 FROM tbl_device_data d
                 LEFT JOIN tbl_organization o ON o.branch_id = d.organization_id
                 """ + whereClause + " ORDER BY d.emp_name ASC LIMIT ? OFFSET ?";
@@ -94,6 +96,7 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
             dto.setMobile(rs.getString("contact_number"));
             dto.setSupervisorCode(empCode);
             dto.setDeviceImei(deviceId != null ? String.valueOf(deviceId) : null);
+            dto.setNLineId(rs.getString("line_id"));
             dto.setStatus("A".equalsIgnoreCase(dbStatus) ? "ACTIVE" : "INACTIVE");
             return dto;
         }, dataParams.toArray());
@@ -115,7 +118,7 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
     public SupervisorResponseDTO getSupervisor(String supervisorId) {
         String sql = """
                 SELECT d.emp_code, d.emp_name, d.organization_id, o.branch_name,
-                       d.contact_number, d.device_id, d.status
+                       d.contact_number, d.device_id, d.line_id, d.status
                 FROM tbl_device_data d
                 LEFT JOIN tbl_organization o ON o.branch_id = d.organization_id
                 WHERE d.emp_code = ? AND UPPER(d.application) = ?
@@ -138,6 +141,7 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
             dto.setMobile(rs.getString("contact_number"));
             dto.setSupervisorCode(empCode);
             dto.setDeviceImei(deviceId != null ? String.valueOf(deviceId) : null);
+            dto.setNLineId(rs.getString("line_id"));
             dto.setStatus("A".equalsIgnoreCase(dbStatus) ? "ACTIVE" : "INACTIVE");
             return dto;
         }, supervisorId, APPLICATION);

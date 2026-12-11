@@ -7,7 +7,11 @@ import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.DailyReportService;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
@@ -15,19 +19,25 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.io.ByteArrayInputStream;
-import java.time.LocalDate;
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/admin/reports/daily-report")
-@RequiredArgsConstructor
 public class DailyReportController {
 
-    private final DailyReportService dailyReportService;
+    @Autowired
+    @Qualifier("onlineDailyReportService")
+    private DailyReportService onlineDailyReportService;
+
+    @Autowired
+    @Qualifier("offlineDailyReportService")
+    private DailyReportService offlineDailyReportService;
+
+    private DailyReportService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineDailyReportService : onlineDailyReportService;
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<DailyReportListResponse>> getDailyReport(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate date,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
@@ -40,17 +50,18 @@ public class DailyReportController {
 
         return Response.success(
                 "Daily report fetched successfully",
-                dailyReportService.getDailyReport(filter)
+                resolveService(dbMode).getDailyReport(filter)
         );
     }
 
     @PostMapping("/search")
     public ResponseEntity<ApiResponse<DailyReportListResponse>> searchDailyReport(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @Valid @RequestBody DailyReportFilterRequest filter) {
 
         return Response.success(
                 "Daily report fetched successfully",
-                dailyReportService.getDailyReport(filter)
+                resolveService(dbMode).getDailyReport(filter)
         );
     }
 
@@ -58,6 +69,7 @@ public class DailyReportController {
 
     @GetMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportDailyReportExcelGet(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate date,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
@@ -65,20 +77,22 @@ public class DailyReportController {
             @RequestParam(required = false) String farmCode) {
 
         DailyReportFilterRequest filter = buildFilter(date, fromDate, toDate, branchCode, farmCode, null, null);
-        return buildExcelResponse(filter);
+        return buildExcelResponse(dbMode, filter);
     }
 
     @PostMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportDailyReportExcelPost(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @Valid @RequestBody DailyReportFilterRequest filter) {
 
-        return buildExcelResponse(filter);
+        return buildExcelResponse(dbMode, filter);
     }
 
     // ==================== PDF EXPORT ====================
 
     @GetMapping("/export/pdf")
     public ResponseEntity<InputStreamResource> exportDailyReportPdfGet(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate date,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
@@ -86,14 +100,15 @@ public class DailyReportController {
             @RequestParam(required = false) String farmCode) {
 
         DailyReportFilterRequest filter = buildFilter(date, fromDate, toDate, branchCode, farmCode, null, null);
-        return buildPdfResponse(filter);
+        return buildPdfResponse(dbMode, filter);
     }
 
     @PostMapping("/export/pdf")
     public ResponseEntity<InputStreamResource> exportDailyReportPdfPost(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @Valid @RequestBody DailyReportFilterRequest filter) {
 
-        return buildPdfResponse(filter);
+        return buildPdfResponse(dbMode, filter);
     }
 
     // ==================== PRIVATE HELPERS ====================
@@ -113,9 +128,10 @@ public class DailyReportController {
                 .build();
     }
 
-    private ResponseEntity<InputStreamResource> buildExcelResponse(DailyReportFilterRequest filter) {
-        List<DailyReportResponse> data = dailyReportService.getAllDailyReportForExport(filter);
-        ByteArrayInputStream stream = dailyReportService.exportDailyReportToExcel(data, filter);
+    private ResponseEntity<InputStreamResource> buildExcelResponse(String dbMode, DailyReportFilterRequest filter) {
+        DailyReportService service = resolveService(dbMode);
+        List<DailyReportResponse> data = service.getAllDailyReportForExport(filter);
+        ByteArrayInputStream stream = service.exportDailyReportToExcel(data, filter);
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=Daily_Procurement_Report.xlsx");
@@ -126,9 +142,10 @@ public class DailyReportController {
                 .body(new InputStreamResource(stream));
     }
 
-    private ResponseEntity<InputStreamResource> buildPdfResponse(DailyReportFilterRequest filter) {
-        List<DailyReportResponse> data = dailyReportService.getAllDailyReportForExport(filter);
-        ByteArrayInputStream stream = dailyReportService.exportDailyReportToPdf(data, filter);
+    private ResponseEntity<InputStreamResource> buildPdfResponse(String dbMode, DailyReportFilterRequest filter) {
+        DailyReportService service = resolveService(dbMode);
+        List<DailyReportResponse> data = service.getAllDailyReportForExport(filter);
+        ByteArrayInputStream stream = service.exportDailyReportToPdf(data, filter);
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=Daily_Procurement_Report.pdf");

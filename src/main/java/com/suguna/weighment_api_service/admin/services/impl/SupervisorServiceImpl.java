@@ -116,6 +116,7 @@ public class SupervisorServiceImpl implements SupervisorService {
                 supervisor.getDeviceId() != null
                         ? String.valueOf(supervisor.getDeviceId())
                         : null);
+        dto.setNLineId(supervisor.getLineId());
         dto.setStatus(
                 "A".equalsIgnoreCase(supervisor.getStatus())
                         ? "ACTIVE"

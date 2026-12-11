@@ -49,7 +49,7 @@ public class OfflineDataTransferController {
                     SELECT EMP_CODE, EMP_NAME, EMP_ID,
                            NVL(ORGANIZATION_ID, 0) AS ORGANIZATION_ID,
                            NVL(DEVICE_ID, 0) AS DEVICE_ID,
-                           DEVICE_INFO, CONTACT_NUMBER, ANDROIDID, STATUS, APPLICATION,
+                           DEVICE_INFO, CONTACT_NUMBER, ANDROIDID, LINE_ID, STATUS, APPLICATION,
                            0 AS CREATED_BY,
                            SYSDATE AS CREATION_DATE,
                            0 AS LEDGER_ID
@@ -59,10 +59,10 @@ public class OfflineDataTransferController {
                     "tbl_device_data",
                     List.of(
                             "emp_code", "emp_name", "emp_id", "organization_id", "device_id",
-                            "device_info", "contact_number", "androidid", "status", "application",
+                            "device_info", "contact_number", "androidid", "line_id", "status", "application",
                             "created_by", "creation_date", "ledger_id"
                     ),
-                    false
+                    true
             );
 
             case "config", "configuration" -> transferService.transferTable(
@@ -157,37 +157,9 @@ public class OfflineDataTransferController {
                     true
             );
 
-            case "traders" -> transferService.transferTable(
-                    "SELECT CUSTOMER_ID, CUSTOMER_NUMBER, CUSTOMER_NAME, BRANCH_CODE FROM SUG_MAI_LIFTING_CUSTOMER_MST",
-                    "tbl_traders",
-                    List.of("customer_id", "customer_number", "customer_name", "branch_code"),
-                    true
-            );
-
-            case "trader-depots" -> transferService.transferTable(
-                    "SELECT CUSTOMER_ID, SHIP_LOCATION FROM SUG_MAI_LIFTING_CUSTOMER_LOC",
-                    "tbl_trader_depots",
-                    List.of("customer_id", "ship_location"),
-                    true
-            );
-
-            case "vehicles" -> transferService.transferTable(
-                    "SELECT VEHICLE_NO, OPERATING_UNIT FROM SUG_TRUCK_NUMBERS_MV",
-                    "tbl_vehicles",
-                    List.of("vehicle_no", "operating_unit"),
-                    true
-            );
-
-            case "farmers" -> transferService.transferTable(
-                    "SELECT FARMERCODE, FARMERNAME, BRANCHCODE FROM SUG_MAI_LIFTING_FARM_STOCK",
-                    "tbl_farmers",
-                    List.of("farmer_code", "farmer_name", "branch_code"),
-                    true
-            );
-
             default -> throw new IllegalArgumentException("Unknown table key: " + tableKey);
         };
 
-        return Response.success("Transferred " + count + " rows for " + tableKey, count);
+        return Response.success("Transferred " + count + " records", count);
     }
 }

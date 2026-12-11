@@ -1,5 +1,6 @@
 package com.suguna.weighment_api_service.admin.dtos.responses;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -20,6 +21,14 @@ public class SupervisorResponseDTO {
     private String mobile;
 
     private String deviceImei;
+
+    @JsonProperty("nLineId")
+    private String nLineId;
+
+    @JsonProperty("nLineId")
+    public String getNLineId() {
+        return nLineId;
+    }
 
     private String status;
 }
