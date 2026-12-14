@@ -212,10 +212,10 @@ public class ScheduleService {
 
     /**
      * Fills {@code rules.config} from {@code SUG_MAI_ADMIN_CFG}. When a value is present,
-     * {@code GPS_VARIANCE_LIMIT} replaces {@code farm.geofenceRadiusMeters} and
-     * {@code WEIGHT_TOLERANCE_LIMIT} replaces {@code rules.toleranceMin} and
-     * {@code rules.toleranceMax}. A null value leaves the current field (geofence default 200,
-     * or lifting {@code AVG_WT_LOW} / {@code AVG_WT_HIGH}).
+     * {@code GPS_VARIANCE_LIMIT} replaces {@code farm.geofenceRadiusMeters}.
+     * {@code WEIGHT_TOLERANCE_LIMIT} is the only farm-lifting tolerance (percent). A null limit
+     * uses {@link #DEFAULT_WEIGHT_TOLERANCE_PERCENT}. Lifting {@code TOLERANCEPERCENT} and
+     * {@code AVG_WT_LOW} / {@code AVG_WT_HIGH} are not used.
      */
     private ScheduleAdminConfigDto applyAdminConfig(LiftingSchedule schedule) {
         ScheduleAdminConfigDto config = adminCfgSqlClient
@@ -228,12 +228,17 @@ public class ScheduleService {
         return config;
     }
 
-    /** Symmetric band: the configured limit is both the low and high tolerance. {@code 0} is kept. */
+    /** Farm lifting tolerance percent when {@code SUG_MAI_ADMIN_CFG.WEIGHT_TOLERANCE_LIMIT} is null. */
+    static final double DEFAULT_WEIGHT_TOLERANCE_PERCENT = 30d;
+
+    /**
+     * Symmetric percent band from admin config only. A stored {@code 0} is kept. A missing limit
+     * becomes {@link #DEFAULT_WEIGHT_TOLERANCE_PERCENT}.
+     */
     static void applyWeightTolerance(LiftingSchedule schedule, ScheduleAdminConfigDto config) {
-        if (config == null || config.getWeightToleranceLimit() == null) {
-            return;
-        }
-        double limit = config.getWeightToleranceLimit().doubleValue();
+        double limit = config == null || config.getWeightToleranceLimit() == null
+                ? DEFAULT_WEIGHT_TOLERANCE_PERCENT
+                : config.getWeightToleranceLimit().doubleValue();
         schedule.setToleranceMin(limit);
         schedule.setToleranceMax(limit);
     }

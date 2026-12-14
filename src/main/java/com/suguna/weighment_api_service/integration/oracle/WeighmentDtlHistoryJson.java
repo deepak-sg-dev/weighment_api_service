@@ -14,67 +14,26 @@ final class WeighmentDtlHistoryJson {
     private WeighmentDtlHistoryJson() {}
 
     private static void appendLiveReadings(ObjectNode root, WeighmentEntry entry) {
-        if (entry.getLiveReadings() != null) {
+        if (entry.getLiveReadings() != null && !entry.getLiveReadings().isEmpty()) {
             root.set("liveReadings", MAPPER.valueToTree(entry.getLiveReadings()));
-        }
-        if (entry.getLiveReadingsAverage() != null) {
-            root.put("liveReadingsAverage", entry.getLiveReadingsAverage());
         }
     }
 
+    /**
+     * Line weights, times, average, device, and sequence stay in detail columns.
+     * {@code ext_json} keeps the five live readings, which have no column.
+     * The first lifting line also keeps header values that have no column and are returned on submission read.
+     */
     static String entryJson(
             SubmitCompletedWeighmentRequest request, WeighmentEntry entry, boolean includeHeaderPayload) {
         try {
             ObjectNode root = MAPPER.createObjectNode();
-            if (entry.getSequence() != null) {
-                root.put("sequence", entry.getSequence());
-            }
-            if (entry.getCategory() != null) {
-                root.put("category", entry.getCategory());
-            }
-            if (entry.getBirdsApplied() != null) {
-                root.put("birdsApplied", entry.getBirdsApplied());
-            }
-            if (entry.getGross() != null) {
-                root.put("gross", entry.getGross());
-            }
-            if (entry.getNet() != null) {
-                root.put("net", entry.getNet());
-            }
-            if (entry.getAverageBirdWeight() != null) {
-                root.put("averageBirdWeight", entry.getAverageBirdWeight());
-            }
-            if (entry.getWeightDifference() != null) {
-                root.put("weightDifference", entry.getWeightDifference());
-            }
-            if (entry.getStatus() != null) {
-                root.put("status", entry.getStatus());
-            }
-            if (entry.getStartTime() != null) {
-                root.put("startTime", entry.getStartTime().toString());
-            }
-            if (entry.getEndTime() != null) {
-                root.put("endTime", entry.getEndTime().toString());
-            }
             appendLiveReadings(root, entry);
             if (includeHeaderPayload) {
-                root.put("deviceId", request.getDeviceId());
-                root.put("supervisorId", request.getSupervisorId());
-                root.put("saleType", request.effectiveSaleType());
-                root.put("birdType", request.effectiveBirdType());
-                if (request.getPlannedQuantity() != null) {
-                    root.put("plannedQuantity", request.getPlannedQuantity());
-                }
-                if (request.getHealthyBirdsCount() != null) {
-                    root.put("healthyBirdsCount", request.getHealthyBirdsCount());
-                }
-                root.set("feedStock", MAPPER.valueToTree(request.getFeedStock()));
-                root.set("scale", MAPPER.valueToTree(request.getScale()));
-                root.set("farmValidation", MAPPER.valueToTree(request.getFarmValidation()));
-                root.set("vehicle", MAPPER.valueToTree(request.getVehicle()));
-                root.set("totals", MAPPER.valueToTree(request.getTotals()));
-                root.set("completion", MAPPER.valueToTree(request.getCompletion()));
-                root.set("audit", MAPPER.valueToTree(request.getAudit()));
+                appendUnstoredLiftingHeader(root, request);
+            }
+            if (root.isEmpty()) {
+                return null;
             }
             return MAPPER.writeValueAsString(root);
         } catch (JsonProcessingException ex) {
@@ -82,64 +41,120 @@ final class WeighmentDtlHistoryJson {
         }
     }
 
+    /** Delivery lines store live readings only. Header totals and location are weighment columns. */
     static String deliveryEntryJson(
             SubmitDeliveryWeighmentRequest request, WeighmentEntry entry, boolean includeHeaderPayload) {
         try {
             ObjectNode root = MAPPER.createObjectNode();
-            if (entry.getSequence() != null) {
-                root.put("sequence", entry.getSequence());
-            }
-            if (entry.getCategory() != null) {
-                root.put("category", entry.getCategory());
-            }
-            if (entry.getBirdsApplied() != null) {
-                root.put("birdsApplied", entry.getBirdsApplied());
-            }
-            if (entry.getGross() != null) {
-                root.put("gross", entry.getGross());
-            }
-            if (entry.getNet() != null) {
-                root.put("net", entry.getNet());
-            }
-            if (entry.getAverageBirdWeight() != null) {
-                root.put("averageBirdWeight", entry.getAverageBirdWeight());
-            }
-            if (entry.getWeightDifference() != null) {
-                root.put("weightDifference", entry.getWeightDifference());
-            }
-            if (entry.getStatus() != null) {
-                root.put("status", entry.getStatus());
-            }
-            if (entry.getStartTime() != null) {
-                root.put("startTime", entry.getStartTime().toString());
-            }
-            if (entry.getEndTime() != null) {
-                root.put("endTime", entry.getEndTime().toString());
-            }
             appendLiveReadings(root, entry);
-            if (includeHeaderPayload) {
-                root.put("deviceId", request.getDeviceId());
-                root.put("supervisorId", request.getSupervisorId());
-                root.put("saleType", request.effectiveSaleType());
-                root.put("birdType", request.effectiveBirdType());
-                root.put("scheduleId", request.getScheduleId());
-                root.put("orderId", request.getOrderId());
-                root.put("operationType", request.getOperationType());
-                if (request.getPlannedQuantity() != null) {
-                    root.put("plannedQuantity", request.getPlannedQuantity());
-                }
-                root.set("scale", MAPPER.valueToTree(request.getScale()));
-                root.set("shopValidation", MAPPER.valueToTree(request.getShopValidation()));
-                root.set("customer", MAPPER.valueToTree(request.getCustomer()));
-                root.set("totals", MAPPER.valueToTree(request.getTotals()));
-                root.set("payment", MAPPER.valueToTree(request.getPayment()));
-                root.set("shopStock", MAPPER.valueToTree(request.getShopStock()));
-                root.set("timeline", MAPPER.valueToTree(request.getTimeline()));
-                root.set("audit", MAPPER.valueToTree(request.getAudit()));
+            if (root.isEmpty()) {
+                return null;
             }
             return MAPPER.writeValueAsString(root);
         } catch (JsonProcessingException ex) {
             return "{\"serializationError\":true}";
         }
+    }
+
+    private static void appendUnstoredLiftingHeader(ObjectNode root, SubmitCompletedWeighmentRequest request) {
+        SubmitCompletedWeighmentRequest.FeedStockInfo feed = request.getFeedStock();
+        if (feed != null && hasText(feed.getUnit())) {
+            root.putObject("feedStock").put("unit", feed.getUnit().trim());
+        }
+        SubmitCompletedWeighmentRequest.ScaleInfo scale = request.getScale();
+        if (scale != null && (hasText(scale.getScaleType()) || hasText(scale.getPcbId()) || hasText(scale.getFirmwareVersion()))) {
+            ObjectNode node = root.putObject("scale");
+            putText(node, "scaleType", scale.getScaleType());
+            putText(node, "pcbId", scale.getPcbId());
+            putText(node, "firmwareVersion", scale.getFirmwareVersion());
+        }
+        appendFarmFlags(root, request.getFarmValidation());
+        SubmitCompletedWeighmentRequest.VehicleInfo vehicle = request.getVehicle();
+        if (vehicle != null && hasText(vehicle.getDriverMobile())) {
+            root.putObject("vehicle").put("driverMobile", vehicle.getDriverMobile().trim());
+        }
+        appendCompletionExtras(root, request.getCompletion());
+        SubmitCompletedWeighmentRequest.AuditInfo audit = request.getAudit();
+        if (hasAudit(audit)) {
+            root.set("audit", MAPPER.valueToTree(audit));
+        }
+    }
+
+    private static void appendFarmFlags(ObjectNode root, SubmitCompletedWeighmentRequest.FarmValidation farm) {
+        if (farm == null) {
+            return;
+        }
+        ObjectNode node = MAPPER.createObjectNode();
+        if (farm.getFarmLatitude() != null) {
+            node.put("farmLatitude", farm.getFarmLatitude());
+        }
+        if (farm.getFarmLongitude() != null) {
+            node.put("farmLongitude", farm.getFarmLongitude());
+        }
+        if (farm.getConfiguredGeofenceRadiusMeters() != null) {
+            node.put("configuredGeofenceRadiusMeters", farm.getConfiguredGeofenceRadiusMeters());
+        }
+        if (farm.getGeofencePassed() != null) {
+            node.put("geofencePassed", farm.getGeofencePassed());
+        }
+        if (farm.getValidatedLocally() != null) {
+            node.put("validatedLocally", farm.getValidatedLocally());
+        }
+        if (farm.getValidatedAt() != null) {
+            node.put("validatedAt", farm.getValidatedAt().toString());
+        }
+        if (farm.getFarmerOtpVerified() != null) {
+            node.put("farmerOtpVerified", farm.getFarmerOtpVerified());
+        }
+        if (!node.isEmpty()) {
+            root.set("farmValidation", node);
+        }
+    }
+
+    private static void appendCompletionExtras(ObjectNode root, SubmitCompletedWeighmentRequest.CompletionInfo completion) {
+        if (completion == null) {
+            return;
+        }
+        ObjectNode node = MAPPER.createObjectNode();
+        if (completion.getClaimedBirds() != null) {
+            node.put("claimedBirds", completion.getClaimedBirds());
+        }
+        if (completion.getReplacementBirds() != null) {
+            node.put("replacementBirds", completion.getReplacementBirds());
+        }
+        if (completion.getLameBirds() != null) {
+            node.put("lameBirds", completion.getLameBirds());
+        }
+        putText(node, "remarks", completion.getRemarks());
+        if (completion.getAcknowledgements() != null && !completion.getAcknowledgements().isEmpty()) {
+            node.set("acknowledgements", MAPPER.valueToTree(completion.getAcknowledgements()));
+        }
+        if (!node.isEmpty()) {
+            root.set("completion", node);
+        }
+    }
+
+    private static boolean hasAudit(SubmitCompletedWeighmentRequest.AuditInfo audit) {
+        if (audit == null) {
+            return false;
+        }
+        return notEmpty(audit.getAbortedRows())
+                || notEmpty(audit.getStabilityErrors())
+                || notEmpty(audit.getToleranceAlerts())
+                || notEmpty(audit.getOverrides());
+    }
+
+    private static boolean notEmpty(java.util.List<?> values) {
+        return values != null && !values.isEmpty();
+    }
+
+    private static void putText(ObjectNode node, String field, String value) {
+        if (hasText(value)) {
+            node.put(field, value.trim());
+        }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 }

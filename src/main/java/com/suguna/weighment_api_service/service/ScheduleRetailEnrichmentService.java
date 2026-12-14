@@ -235,7 +235,7 @@ public class ScheduleRetailEnrichmentService {
         boolean required = scheduleWorkflowService.isDeliveryStepEnabled(
                 schedule.getScheduleId(), WeighmentWorkflowStep.OTP_VALIDATION);
         PartyOtpDetailDto otp = new PartyOtpDetailDto();
-        otp.setRequired(required && erpProperties.isRetailOtpValidationEnabled());
+        otp.setRequired(required);
         if (!otp.isRequired()) {
             return otp;
         }

@@ -108,7 +108,6 @@ public class TransactionSqlClient {
                              WHERE o.erpindentid = TO_CHAR(w.schedule_no)
                                AND ROWNUM = 1))),
                        '^[^:]+'),
-                   w.manual_dc_no = ?,
                    w.remarks = ?,
                    w.bird_stock_nos = NVL(?, w.bird_stock_nos),
                    w.feed_stock_bags = NVL(?, w.feed_stock_bags),
@@ -351,7 +350,6 @@ public class TransactionSqlClient {
                 vehicleOut,
                 supervisorCode,
                 weighmentItemId(),
-                normalizedScheduleId,
                 remarks,
                 healthyBirdsCount,
                 feedStockBags,
@@ -379,7 +377,6 @@ public class TransactionSqlClient {
                     vehicleOut,
                     supervisorCode,
                     weighmentItemId(),
-                    normalizedScheduleId,
                     remarks,
                     healthyBirdsCount,
                     feedStockBags,
@@ -392,6 +389,7 @@ public class TransactionSqlClient {
                             + request.getScheduleId()
                             + ". Complete download/start flow before submitting.");
         }
+        weighmentHeaderSqlClient.assignRefIdIfMissing(normalizedScheduleId);
 
         long transId = weighmentDetailSqlClient
                 .resolveTransId(request.getScheduleId(), supervisorCode)

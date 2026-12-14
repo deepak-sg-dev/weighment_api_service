@@ -24,6 +24,10 @@ class DeliveryWeighmentHeaderSqlTest {
         assertTrue(sql.contains("ITEM_ID"));
         assertTrue(sql.contains("REGEXP_SUBSTR"));
         assertTrue(sql.contains("CUS_LOCATION"));
+        assertTrue(sql.contains("SUG_MAI_BIRDS_WEIGHMENT_S.NEXTVAL"));
+        assertTrue(sql.contains("SUG_MAI_BIRDS_WEIGHMENT_REF_S.NEXTVAL"));
+        assertFalse(sql.contains("MAX(REF_ID)"));
+        assertFalse(sql.contains("MANUAL_DC_NO"));
         assertTrue(sql.contains("SUG_MAI_BIRDS_LIFTING_ORDER"));
         assertTrue(sql.contains("DC_DATE"));
         assertTrue(sql.contains("O.ORDER_REQUEST_DATE"));

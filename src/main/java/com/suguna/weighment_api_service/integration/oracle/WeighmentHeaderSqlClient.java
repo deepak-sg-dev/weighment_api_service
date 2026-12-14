@@ -97,6 +97,7 @@ public class WeighmentHeaderSqlClient {
             INSERT INTO sug_mai_birds_weighment (
                 trans_id,
                 schedule_no,
+                ref_id,
                 wm_supervisor_code,
                 farm_code,
                 farm_name,
@@ -120,7 +121,6 @@ public class WeighmentHeaderSqlClient {
                 longitude,
                 wm_start_time,
                 wm_end_time,
-                manual_dc_no,
                 status,
                 source,
                 dc_date,
@@ -129,6 +129,7 @@ public class WeighmentHeaderSqlClient {
             )
             SELECT sug_mai_birds_weighment_s.NEXTVAL,
                    o.erpindentid,
+                   sug_mai_birds_weighment_ref_s.NEXTVAL,
                    o.mobileuserempid,
                    o.farmercode,
                    o.farmername,
@@ -150,7 +151,6 @@ public class WeighmentHeaderSqlClient {
                    ?,
                    NVL(?, NULLIF(hz.retailer_latitude, 0)),
                    NVL(?, NULLIF(hz.retailer_longitude, 0)),
-                   ?,
                    ?,
                    ?,
                    'Pending',
@@ -188,6 +188,7 @@ public class WeighmentHeaderSqlClient {
             INSERT INTO sug_mai_birds_weighment (
                 trans_id,
                 schedule_no,
+                ref_id,
                 wm_supervisor_code,
                 farm_code,
                 farm_name,
@@ -209,6 +210,7 @@ public class WeighmentHeaderSqlClient {
             )
             SELECT sug_mai_birds_weighment_s.NEXTVAL,
                    o.erpindentid,
+                   sug_mai_birds_weighment_ref_s.NEXTVAL,
                    o.mobileuserempid,
                    o.farmercode,
                    NVL(f.farm_name_village, o.farmername),
@@ -286,6 +288,54 @@ public class WeighmentHeaderSqlClient {
         this.erpProperties = erpProperties;
     }
 
+    /**
+     * Fills {@code ref_id} from {@code sug_mai_birds_weighment_ref_s} when it is missing or still equal to
+     * {@code schedule_no}. Does not call {@code sug_mai_birds_weighment_s}.
+     */
+    public void assignRefIdIfMissing(String scheduleId) {
+        Long scheduleNo = ScheduleIdSupport.erpIndentBind(ScheduleIdSupport.normalize(scheduleId));
+        if (scheduleNo == null) {
+            return;
+        }
+        Integer pending = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)
+                  FROM sug_mai_birds_weighment w
+                 WHERE w.schedule_no = ?
+                   AND NVL(UPPER(TRIM(w.source)), 'X') <> 'DELIVERY'
+                   AND (w.ref_id IS NULL OR w.ref_id = w.schedule_no)
+                """,
+                Integer.class,
+                scheduleNo);
+        if (pending == null || pending == 0) {
+            return;
+        }
+        jdbcTemplate.update(
+                """
+                UPDATE sug_mai_birds_weighment w
+                   SET w.ref_id = ?
+                 WHERE w.schedule_no = ?
+                   AND NVL(UPPER(TRIM(w.source)), 'X') <> 'DELIVERY'
+                   AND (w.ref_id IS NULL OR w.ref_id = w.schedule_no)
+                """,
+                nextWeighmentRefId(),
+                scheduleNo);
+    }
+
+    /**
+     * Next {@code ref_id} from {@code sug_mai_birds_weighment_ref_s}. Does not call
+     * {@code sug_mai_birds_weighment_s}, so {@code trans_id} generation is unchanged.
+     */
+    private long nextWeighmentRefId() {
+        Long refId = jdbcTemplate.queryForObject(
+                "SELECT sug_mai_birds_weighment_ref_s.NEXTVAL FROM dual",
+                Long.class);
+        if (refId == null) {
+            throw new IllegalStateException("Could not allocate weighment ref_id");
+        }
+        return refId;
+    }
+
     public void ensureHeaderForSchedule(String scheduleId, String supervisorCode) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
         Integer count = jdbcTemplate.queryForObject(
@@ -336,7 +386,6 @@ public class WeighmentHeaderSqlClient {
                 header.getLongitude(),
                 timestamp(header.getWmStartTime()),
                 timestamp(header.getWmEndTime()),
-                blankToNull(header.getManualDcNo()),
                 scheduleNo,
                 supervisorCode,
                 supervisorCode,

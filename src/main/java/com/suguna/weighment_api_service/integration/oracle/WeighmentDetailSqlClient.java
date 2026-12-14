@@ -6,15 +6,18 @@ import com.suguna.weighment_api_service.dto.transaction.SubmitCompletedWeighment
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import com.suguna.weighment_api_service.util.WeighmentEntryCategory;
 import com.suguna.weighment_api_service.util.WeighmentSubmitKeys;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
-
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
 
 @Component
 public class WeighmentDetailSqlClient {
@@ -25,6 +28,19 @@ public class WeighmentDetailSqlClient {
     static final String HEADER_REF_RETAIL_ORDER = "RETAIL_ORDER";
     static final int STATUS_ACTIVE = 1;
     static final int SUBMIT_BATCH_NO = 1;
+
+    /** Matches {@link #buildDetailInsertRow} so nulls stay typed and Oracle can keep the batch. */
+    private static final int[] DETAIL_ARG_TYPES = {
+        Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.NUMERIC, Types.NUMERIC,
+        Types.NUMERIC, Types.VARCHAR,
+        Types.VARCHAR, Types.VARCHAR, Types.NUMERIC, Types.NUMERIC, Types.VARCHAR, Types.NUMERIC,
+        Types.VARCHAR, Types.VARCHAR,
+        Types.NUMERIC, Types.NUMERIC, Types.NUMERIC, Types.NUMERIC, Types.NUMERIC,
+        Types.VARCHAR,
+        Types.TIMESTAMP, Types.TIMESTAMP,
+        Types.NUMERIC, Types.NUMERIC, Types.NUMERIC,
+        Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.NUMERIC
+    };
 
     private static final String RESOLVE_TRANS_ID_SQL =
             """
@@ -155,8 +171,8 @@ public class WeighmentDetailSqlClient {
         Long scheduleNo = ScheduleIdSupport.parseErpIndentAsLong(scheduleId);
         String headerRefId = String.valueOf(transId);
 
-        List<Object[]> batch = new ArrayList<>();
         List<WeighmentEntry> entries = request.getWeighmentEntries();
+        List<Object[]> batch = new ArrayList<>(entries.size());
         for (int i = 0; i < entries.size(); i++) {
             WeighmentEntry entry = entries.get(i);
             String category = WeighmentEntryCategory.normalize(entry.getCategory());
@@ -188,7 +204,7 @@ public class WeighmentDetailSqlClient {
                     extJson));
         }
 
-        jdbcTemplate.batchUpdate(insertDtlSql, batch);
+        insertDetailBatch(batch);
     }
 
     /** {@code EXT_JSON} is CLOB-capable but keep a safe cap for VARCHAR2-backed columns. */
@@ -228,7 +244,7 @@ public class WeighmentDetailSqlClient {
         String retailer = retailerCode == null ? null : retailerCode.trim();
         Long retailOrderNumeric = parseRetailOrderNo(retailOrderNo);
 
-        List<Object[]> batch = new ArrayList<>();
+        List<Object[]> batch = new ArrayList<>(entries.size());
         for (int i = 0; i < entries.size(); i++) {
             WeighmentEntry entry = entries.get(i);
             String category = WeighmentEntryCategory.normalize(entry.getCategory());
@@ -257,7 +273,49 @@ public class WeighmentDetailSqlClient {
                     WeighmentDtlHistoryJson.deliveryEntryJson(request, entry, i == 0)));
         }
 
-        jdbcTemplate.batchUpdate(insertDtlSql, batch);
+        insertDetailBatch(batch);
+    }
+
+    private void insertDetailBatch(List<Object[]> batch) {
+        if (batch.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(insertDtlSql, new BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(PreparedStatement ps, int row) throws SQLException {
+                Object[] values = batch.get(row);
+                for (int c = 0; c < values.length; c++) {
+                    Object value = values[c];
+                    int index = c + 1;
+                    if (value == null) {
+                        ps.setNull(index, DETAIL_ARG_TYPES[c]);
+                        continue;
+                    }
+                    switch (DETAIL_ARG_TYPES[c]) {
+                        case Types.TIMESTAMP -> ps.setTimestamp(index, (Timestamp) value);
+                        case Types.NUMERIC -> setNumeric(ps, index, value);
+                        default -> ps.setString(index, value.toString());
+                    }
+                }
+            }
+
+            @Override
+            public int getBatchSize() {
+                return batch.size();
+            }
+        });
+    }
+
+    private static void setNumeric(PreparedStatement ps, int index, Object value) throws SQLException {
+        if (value instanceof Integer number) {
+            ps.setInt(index, number);
+        } else if (value instanceof Long number) {
+            ps.setLong(index, number);
+        } else if (value instanceof Double number) {
+            ps.setDouble(index, number);
+        } else {
+            ps.setObject(index, value, Types.NUMERIC);
+        }
     }
 
     private Object[] buildDetailInsertRow(

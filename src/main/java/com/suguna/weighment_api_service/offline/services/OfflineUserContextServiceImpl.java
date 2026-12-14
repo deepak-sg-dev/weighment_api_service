@@ -5,6 +5,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.PermissionResponseD
 import com.suguna.weighment_api_service.admin.dtos.responses.RoleDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserContextResponseDTO;
 import com.suguna.weighment_api_service.admin.services.UserContextService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineUserContextService")
+@ConditionalOnOfflineEnabled
 public class OfflineUserContextServiceImpl implements UserContextService {
 
     private final JdbcTemplate jdbcTemplate;

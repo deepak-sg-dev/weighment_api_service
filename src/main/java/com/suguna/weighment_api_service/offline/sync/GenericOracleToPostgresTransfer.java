@@ -1,5 +1,6 @@
 package com.suguna.weighment_api_service.offline.sync;
 
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @Service
+@ConditionalOnOfflineEnabled
 public class GenericOracleToPostgresTransfer {
 
     private final JdbcTemplate oracleJdbc;

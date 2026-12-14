@@ -7,6 +7,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.UserListItemDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserSummaryDTO;
 import com.suguna.weighment_api_service.admin.services.UserService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineRole;
 import com.suguna.weighment_api_service.offline.entity.OfflineUser;
 import com.suguna.weighment_api_service.offline.repository.OfflineRoleRepository;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service("offlineUserService")
+@ConditionalOnOfflineEnabled
 public class OfflineUserServiceImpl implements UserService {
 
     private static final String APP_NAME = "WMT_APP";

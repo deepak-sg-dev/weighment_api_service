@@ -49,7 +49,9 @@ public class PrimaryDbConfig {
             EntityManagerFactoryBuilder builder) {
         return builder
                 .dataSource(primaryDataSource())
-                .packages("com.suguna.weighment_api_service")
+                .packages(
+                        "com.suguna.weighment_api_service.entity",
+                        "com.suguna.weighment_api_service.admin.entities")
                 .persistenceUnit("primary")
                 .build();
     }

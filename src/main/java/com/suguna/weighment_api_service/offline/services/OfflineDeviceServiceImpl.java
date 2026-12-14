@@ -11,6 +11,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UpdateDeviceResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UpdateDeviceStatusResponseDTO;
 import com.suguna.weighment_api_service.admin.services.DeviceService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineDevice;
 import com.suguna.weighment_api_service.offline.repository.OfflineDeviceRepository;
 import com.suguna.weighment_api_service.offline.specifications.OfflineDeviceSpecification;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service("offlineDeviceService")
+@ConditionalOnOfflineEnabled
 public class OfflineDeviceServiceImpl implements DeviceService {
 
     @Autowired

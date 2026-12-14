@@ -5,6 +5,7 @@ import com.suguna.weighment_api_service.admin.dtos.requests.UpdateCompanyConfigu
 import com.suguna.weighment_api_service.admin.dtos.requests.UpdateRegionConfigurationRequestDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.*;
 import com.suguna.weighment_api_service.admin.services.ConfigurationService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineAdminConfig;
 import com.suguna.weighment_api_service.offline.entity.OfflineOrganization;
 import com.suguna.weighment_api_service.offline.repository.OfflineAdminConfigRepository;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineConfigurationService")
+@ConditionalOnOfflineEnabled
 public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     private static final String APPLICATION = "BRO-WEIGHMENT";

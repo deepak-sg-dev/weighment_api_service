@@ -18,7 +18,7 @@ public class OracleErpProperties {
      */
     private String deviceLoginApplicationCode = "WMT_APP";
 
-    /** Written on successful device login ({@code sug_mai_devicedata.login_source}). */
+    /** Retained for configuration. Device login no longer writes {@code sug_mai_devicedata.login_source}. */
     private String deviceLoginSource = "BRO-WEIGHMENT";
     private int defaultGeofenceRadiusMeters = 200;
     private int standardBirdsPerCage = 12;

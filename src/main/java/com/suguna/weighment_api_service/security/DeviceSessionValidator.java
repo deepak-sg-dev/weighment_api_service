@@ -12,7 +12,7 @@ import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /**
- * Employee login may use ANDROIDID / DEVICE_ID / DEVICE_ID_2. Driver login is bound to
+ * Employee login matches {@code SUG_MAI_DEVICEDATA.ANDROIDID} only. Driver login is bound to
  * {@code SUG_MAI_LIFTING_VEHICLE_MST.DEVICE_ID}; mobile submit often sends a different alias
  * (Android ID vs scale id). A DRIVER token whose JWT device is on that vehicle is allowed to
  * submit; {@code deviceId} is still stored from the request body.

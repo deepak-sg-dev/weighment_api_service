@@ -1,7 +1,5 @@
 package com.suguna.weighment_api_service.integration.oracle;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.domain.DeliveryCompletedWeighmentHeader;
 import com.suguna.weighment_api_service.domain.RetailScheduleContext;
@@ -15,6 +13,7 @@ import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.constants.ErrorCode;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.exception.BusinessValidationException;
+import com.suguna.weighment_api_service.service.RetailRetailerOtpValidation;
 import com.suguna.weighment_api_service.util.WeighmentSubmitKeys;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -36,7 +35,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class DeliveryWeighmentSqlClient {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final DateTimeFormatter ISO_INSTANT = DateTimeFormatter.ISO_INSTANT;
     private static final int START_ORACLE_TIMEOUT_SECONDS = 10;
 
@@ -166,7 +164,6 @@ public class DeliveryWeighmentSqlClient {
         String orderId = request.getOrderId().trim();
         OrderMessageState state = loadMessageState(schedule, orderId);
         validateCustomer(state.customerCode(), request);
-        ensureDeliveryStarted(state);
         validateRetailerOtp(state, request);
 
         String deliveryKey =
@@ -224,23 +221,11 @@ public class DeliveryWeighmentSqlClient {
     }
 
     private void validateRetailerOtp(OrderMessageState state, SubmitDeliveryWeighmentRequest request) {
-        if (!erpProperties.isRetailOtpValidationEnabled()) {
-            return;
-        }
         Instant expires = state.otpExpiresAt();
         RetailRetailerOtpResolution resolution =
                 RetailRetailerOtpSupport.resolve(
                         state.retailOtp(), expires, state.message(), Instant.now());
-        if (!resolution.configured()) {
-            return;
-        }
-        if (resolution.expired()) {
-            throw new BusinessValidationException(ErrorCodes.OTP_EXPIRED, "Retailer OTP has expired");
-        }
-        String retailerOtp = extractOtp(request);
-        if (retailerOtp == null || !resolution.expectedCode().equals(retailerOtp)) {
-            throw new BusinessValidationException(ErrorCodes.INVALID_RETAILER_OTP, "Invalid retailer OTP");
-        }
+        RetailRetailerOtpValidation.validate(resolution, extractOtp(request));
     }
 
     private static String extractOtp(SubmitDeliveryWeighmentRequest request) {
@@ -310,10 +295,6 @@ public class DeliveryWeighmentSqlClient {
             if (timeline != null) {
                 header.wmStartTime(timeline.getWeighmentStartedAt())
                         .wmEndTime(timeline.getWeighmentCompletedAt());
-            }
-            var payment = request.getPayment();
-            if (payment != null) {
-                header.manualDcNo(payment.getDcNumber());
             }
         }
         return weighmentHeaderSqlClient.ensureCompletedDeliveryHeader(header.build());
@@ -573,12 +554,30 @@ public class DeliveryWeighmentSqlClient {
         return null;
     }
 
+    /**
+     * Order message only reads {@code totals.totalNet} and {@code totals.totalBirds}.
+     * Line weights and live readings are stored on the weighment detail rows.
+     */
     private static String serializePayload(SubmitDeliveryWeighmentRequest request) {
-        try {
-            return MAPPER.writeValueAsString(request);
-        } catch (JsonProcessingException ex) {
-            return "{\"serializationError\":true}";
+        var totals = request.getTotals();
+        if (totals == null || (totals.getTotalNet() == null && totals.getTotalBirds() == null)) {
+            return "{}";
         }
+        StringBuilder json = new StringBuilder(48);
+        json.append("{\"totals\":{");
+        boolean wrote = false;
+        if (totals.getTotalNet() != null) {
+            json.append("\"totalNet\":").append(totals.getTotalNet());
+            wrote = true;
+        }
+        if (totals.getTotalBirds() != null) {
+            if (wrote) {
+                json.append(',');
+            }
+            json.append("\"totalBirds\":").append(totals.getTotalBirds());
+        }
+        json.append("}}");
+        return json.toString();
     }
 
     private static StartRetailDeliveryOrderResponse startResponse(

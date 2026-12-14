@@ -5,6 +5,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.BranchItemDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.BranchListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.services.BranchService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineOrganization;
 import com.suguna.weighment_api_service.offline.repository.OfflineOrganizationRepository;
 import java.util.HashMap;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineBranchService")
+@ConditionalOnOfflineEnabled
 public class OfflineBranchServiceImpl implements BranchService {
 
     @Autowired

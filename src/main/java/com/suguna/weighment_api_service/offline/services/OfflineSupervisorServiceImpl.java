@@ -4,6 +4,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorResponseDTO;
 import com.suguna.weighment_api_service.admin.services.SupervisorService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineSupervisorService")
+@ConditionalOnOfflineEnabled
 public class OfflineSupervisorServiceImpl implements SupervisorService {
 
     private static final String APPLICATION = "BRO-WEIGHMENT";

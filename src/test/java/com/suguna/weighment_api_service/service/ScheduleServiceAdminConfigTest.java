@@ -38,15 +38,19 @@ class ScheduleServiceAdminConfigTest {
     }
 
     @Test
-    void missingLimitKeepsLiftingOrderRange() {
+    void missingLimitUsesDefault30Percent() {
         LiftingSchedule schedule = new LiftingSchedule();
         schedule.setToleranceMin(1.8);
         schedule.setToleranceMax(2.4);
 
         ScheduleService.applyWeightTolerance(schedule, new ScheduleAdminConfigDto());
-        ScheduleService.applyWeightTolerance(schedule, null);
+        assertEquals(30d, schedule.getToleranceMin());
+        assertEquals(30d, schedule.getToleranceMax());
 
-        assertEquals(1.8d, schedule.getToleranceMin());
-        assertEquals(2.4d, schedule.getToleranceMax());
+        schedule.setToleranceMin(5);
+        schedule.setToleranceMax(5);
+        ScheduleService.applyWeightTolerance(schedule, null);
+        assertEquals(30d, schedule.getToleranceMin());
+        assertEquals(30d, schedule.getToleranceMax());
     }
 }
