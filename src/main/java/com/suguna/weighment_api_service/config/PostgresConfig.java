@@ -1,5 +1,7 @@
 package com.suguna.weighment_api_service.config;
 
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
+import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -14,6 +16,7 @@ import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @Configuration
+@ConditionalOnOfflineEnabled
 @EnableJpaRepositories(
         basePackages = "com.suguna.weighment_api_service.offline.repository",
         entityManagerFactoryRef = "offlineEntityManagerFactory",
@@ -41,6 +44,9 @@ public class PostgresConfig {
                 .dataSource(offlineDataSource())
                 .packages("com.suguna.weighment_api_service.offline.entity")
                 .persistenceUnit("offline")
+                .properties(Map.of(
+                        "hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect",
+                        "hibernate.hbm2ddl.auto", "none"))
                 .build();
     }
 

@@ -1,7 +1,6 @@
 package com.suguna.weighment_api_service.service;
 
 import com.suguna.weighment_api_service.config.ApiV2Properties;
-import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.constants.ErrorCode;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.constants.WeighmentWorkflowStep;
@@ -42,7 +41,6 @@ public class ScheduleOtpService {
     private final ScheduleWorkflowService scheduleWorkflowService;
     private final OtpResendTracker otpResendTracker;
     private final ApiV2Properties apiV2Properties;
-    private final OracleErpProperties erpProperties;
 
     public ScheduleOtpService(
             ScheduleAccessService scheduleAccessService,
@@ -50,15 +48,13 @@ public class ScheduleOtpService {
             RetailDeliveryRepository retailDeliveryRepository,
             ScheduleWorkflowService scheduleWorkflowService,
             OtpResendTracker otpResendTracker,
-            ApiV2Properties apiV2Properties,
-            OracleErpProperties erpProperties) {
+            ApiV2Properties apiV2Properties) {
         this.scheduleAccessService = scheduleAccessService;
         this.scheduleOtpSqlClient = scheduleOtpSqlClient;
         this.retailDeliveryRepository = retailDeliveryRepository;
         this.scheduleWorkflowService = scheduleWorkflowService;
         this.otpResendTracker = otpResendTracker;
         this.apiV2Properties = apiV2Properties;
-        this.erpProperties = erpProperties;
     }
 
     public ScheduleOtpStatusResponse getOtpStatus(AuthenticatedSupervisor supervisor, String scheduleId) {
@@ -161,7 +157,7 @@ public class ScheduleOtpService {
             throw new ConflictException(ErrorCode.OTP_ALREADY_VERIFIED, "OTP is already verified for this delivery");
         }
         RetailRetailerOtpResolution resolution = retailDeliveryRepository.resolveRetailerOtp(context, deliveryId);
-        RetailRetailerOtpValidation.validate(erpProperties, resolution, request.getOtp());
+        RetailRetailerOtpValidation.validate(resolution, request.getOtp());
         retailDeliveryRepository.markRetailerOtpVerified(context, deliveryId);
         return VerifyPartyOtpResponse.builder()
                 .success(true)

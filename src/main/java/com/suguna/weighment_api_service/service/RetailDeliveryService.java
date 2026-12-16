@@ -1,6 +1,5 @@
 package com.suguna.weighment_api_service.service;
 
-import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.domain.RetailScheduleContext;
 import com.suguna.weighment_api_service.dto.retail.CompleteRetailDeliveryRequest;
@@ -32,15 +31,11 @@ public class RetailDeliveryService {
 
     private final RetailDeliveryRepository retailDeliveryRepository;
     private final ScheduleAccessService scheduleAccessService;
-    private final OracleErpProperties erpProperties;
 
     public RetailDeliveryService(
-            RetailDeliveryRepository retailDeliveryRepository,
-            ScheduleAccessService scheduleAccessService,
-            OracleErpProperties erpProperties) {
+            RetailDeliveryRepository retailDeliveryRepository, ScheduleAccessService scheduleAccessService) {
         this.retailDeliveryRepository = retailDeliveryRepository;
         this.scheduleAccessService = scheduleAccessService;
-        this.erpProperties = erpProperties;
     }
 
     public RetailDeliveryOrderListResponse listDeliveryOrders(
@@ -160,6 +155,6 @@ public class RetailDeliveryService {
 
     private void validateRetailerOtp(RetailScheduleContext schedule, String retailOrderId, String retailerOtp) {
         RetailRetailerOtpValidation.validate(
-                erpProperties, retailDeliveryRepository.resolveRetailerOtp(schedule, retailOrderId), retailerOtp);
+                retailDeliveryRepository.resolveRetailerOtp(schedule, retailOrderId), retailerOtp);
     }
 }

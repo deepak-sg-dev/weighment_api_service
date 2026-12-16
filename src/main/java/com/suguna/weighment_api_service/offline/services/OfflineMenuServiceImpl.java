@@ -6,6 +6,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.MenuItemDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.MenuListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UpdateResponseDTO;
 import com.suguna.weighment_api_service.admin.services.MenuService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineMenu;
 import com.suguna.weighment_api_service.offline.repository.OfflineMenuRepository;
 import java.time.LocalDateTime;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineAdminMenuService")
+@ConditionalOnOfflineEnabled
 public class OfflineMenuServiceImpl implements MenuService {
 
     private static final String APP_NAME = "WMT_APP";

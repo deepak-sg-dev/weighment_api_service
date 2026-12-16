@@ -2,6 +2,7 @@ package com.suguna.weighment_api_service.offline.services;
 
 import com.suguna.weighment_api_service.admin.dtos.responses.*;
 import com.suguna.weighment_api_service.admin.services.RegionService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineOrganization;
 import com.suguna.weighment_api_service.offline.repository.OfflineOrganizationRepository;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineRegionService")
+@ConditionalOnOfflineEnabled
 public class OfflineRegionServiceImpl implements RegionService {
 
     @Autowired

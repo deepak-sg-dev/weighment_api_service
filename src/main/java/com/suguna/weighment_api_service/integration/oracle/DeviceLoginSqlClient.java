@@ -8,6 +8,7 @@ import com.suguna.weighment_api_service.exception.ApiException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,22 +18,6 @@ import java.util.Optional;
  */
 @Component
 public class DeviceLoginSqlClient {
-
-    private static final String LOGIN_METADATA_UPDATE_SQL =
-            """
-            UPDATE sug_mai_devicedata d
-               SET d.last_login_date = SYSDATE,
-                   d.os = CASE WHEN ? IS NOT NULL THEN ? ELSE d.os END,
-                   d.device_info = CASE WHEN ? IS NOT NULL THEN ? ELSE d.device_info END,
-                   d.login_source = ?,
-                   d.last_updated_date = SYSDATE
-             WHERE d.application = ?
-               AND (
-                    d.androidid = ?
-                 OR TO_CHAR(d.device_id) = ?
-                 OR TO_CHAR(d.device_id_2) = ?
-               )
-            """;
 
     private static final String DEVICE_LOOKUP_SQL =
             """
@@ -53,11 +38,7 @@ public class DeviceLoginSqlClient {
                 ON c.branch_id = d.organization_id
              WHERE d.application = ?
                AND d.USER_TYPE= 'EMPLOYEE'
-               AND (
-                    d.androidid = ?
-                 OR TO_CHAR(d.device_id) = ?
-                 OR TO_CHAR(d.device_id_2) = ?
-               )
+               AND d.androidid = ?
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -91,8 +72,6 @@ public class DeviceLoginSqlClient {
                             .build();
                 },
                 erpProperties.getDeviceLoginApplicationCode(),
-                deviceId,
-                deviceId,
                 deviceId);
         return rows.stream().findFirst();
     }
@@ -105,8 +84,9 @@ public class DeviceLoginSqlClient {
     }
 
     /**
-     * Best-effort ERP touch on successful login (last login time, OS / device info when supplied).
-     * GPS is not stored on {@code sug_mai_devicedata}; callers should audit lat/long separately.
+     * Best-effort ERP touch on successful login (OS / device info when supplied).
+     * Updates only columns present on {@code SUG_MAI_DEVICEDATA}. Match is {@code ANDROIDID} only.
+     * GPS is not stored on this table; callers should audit lat/long separately.
      */
     public void recordSuccessfulLogin(
             String deviceId,
@@ -114,38 +94,21 @@ public class DeviceLoginSqlClient {
             String deviceInfoSummary) {
         String os = blankToNull(osVersion);
         String deviceInfo = blankToNull(deviceInfoSummary);
-        if (os == null && deviceInfo == null) {
-            jdbcTemplate.update(
-                    """
-                    UPDATE sug_mai_devicedata d
-                       SET d.last_login_date = SYSDATE,
-                           d.login_source = ?,
-                           d.last_updated_date = SYSDATE
-                     WHERE d.application = ?
-                       AND (
-                            d.androidid = ?
-                         OR TO_CHAR(d.device_id) = ?
-                         OR TO_CHAR(d.device_id_2) = ?
-                       )
-                    """,
-                    erpProperties.getDeviceLoginSource(),
-                    erpProperties.getDeviceLoginApplicationCode(),
-                    deviceId,
-                    deviceId,
-                    deviceId);
-            return;
+        StringBuilder sql = new StringBuilder(
+                "UPDATE sug_mai_devicedata d SET d.last_updated_date = SYSDATE");
+        List<Object> args = new ArrayList<>();
+        if (os != null) {
+            sql.append(", d.os = ?");
+            args.add(os);
         }
-        jdbcTemplate.update(
-                LOGIN_METADATA_UPDATE_SQL,
-                os,
-                os,
-                deviceInfo,
-                deviceInfo,
-                erpProperties.getDeviceLoginSource(),
-                erpProperties.getDeviceLoginApplicationCode(),
-                deviceId,
-                deviceId,
-                deviceId);
+        if (deviceInfo != null) {
+            sql.append(", d.device_info = ?");
+            args.add(deviceInfo);
+        }
+        sql.append(" WHERE d.application = ? AND d.androidid = ?");
+        args.add(erpProperties.getDeviceLoginApplicationCode());
+        args.add(deviceId);
+        jdbcTemplate.update(sql.toString(), args.toArray());
     }
 
     private static String blankToNull(String value) {

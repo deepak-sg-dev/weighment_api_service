@@ -13,6 +13,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.RoleListResponseDTO
 import com.suguna.weighment_api_service.admin.dtos.responses.RolePermissionDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UpdateResponseDTO;
 import com.suguna.weighment_api_service.admin.services.RoleService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineMenu;
 import com.suguna.weighment_api_service.offline.entity.OfflineRole;
 import com.suguna.weighment_api_service.offline.entity.OfflineRoleMenuAccess;
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineRoleService")
+@ConditionalOnOfflineEnabled
 public class OfflineRoleServiceImpl implements RoleService {
 
     @Autowired

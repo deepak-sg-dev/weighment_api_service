@@ -2,6 +2,7 @@ package com.suguna.weighment_api_service.offline.controller;
 
 import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.sync.GenericOracleToPostgresTransfer;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -10,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@ConditionalOnOfflineEnabled
 @RequestMapping("/api/offline/transfer")
 @RequiredArgsConstructor
 @Tag(name = "Offline Data Transfer", description = "One-time Oracle to PostgreSQL table transfer APIs")

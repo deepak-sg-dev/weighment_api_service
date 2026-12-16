@@ -128,15 +128,25 @@ public class WeighmentSubmissionMapper {
         mergeCompletionFromHeader(request, header);
         mergeFarmCaptureFromHeader(request, header);
         mergeBirdStockFromHeader(request, header);
-        if (request.getVehicle() == null && header.vehicleNo() != null) {
-            SubmitCompletedWeighmentRequest.VehicleInfo vehicle = new SubmitCompletedWeighmentRequest.VehicleInfo();
-            vehicle.setRegistrationNumber(header.vehicleNo());
-            request.setVehicle(vehicle);
+        if (header.vehicleNo() != null) {
+            SubmitCompletedWeighmentRequest.VehicleInfo vehicle = request.getVehicle();
+            if (vehicle == null) {
+                vehicle = new SubmitCompletedWeighmentRequest.VehicleInfo();
+                request.setVehicle(vehicle);
+            }
+            if (vehicle.getRegistrationNumber() == null) {
+                vehicle.setRegistrationNumber(header.vehicleNo());
+            }
         }
-        if (request.getScale() == null && header.scaleNo() != null) {
-            SubmitCompletedWeighmentRequest.ScaleInfo scale = new SubmitCompletedWeighmentRequest.ScaleInfo();
-            scale.setDeviceId(header.scaleNo());
-            request.setScale(scale);
+        if (header.scaleNo() != null) {
+            SubmitCompletedWeighmentRequest.ScaleInfo scale = request.getScale();
+            if (scale == null) {
+                scale = new SubmitCompletedWeighmentRequest.ScaleInfo();
+                request.setScale(scale);
+            }
+            if (scale.getDeviceId() == null) {
+                scale.setDeviceId(header.scaleNo());
+            }
         }
 
         List<WeighmentEntry> entries = new ArrayList<>();

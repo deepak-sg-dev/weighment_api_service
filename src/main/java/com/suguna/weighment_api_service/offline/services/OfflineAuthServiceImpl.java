@@ -8,6 +8,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.LoginResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.MenuDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UserDTO;
 import com.suguna.weighment_api_service.admin.services.AuthService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineMenu;
 import com.suguna.weighment_api_service.offline.entity.OfflineRole;
 import com.suguna.weighment_api_service.offline.entity.OfflineRoleMenuAccess;
@@ -29,6 +30,7 @@ import java.util.Date;
 import java.util.List;
 
 @Service("offlineAuthService")
+@ConditionalOnOfflineEnabled
 public class OfflineAuthServiceImpl implements AuthService {
 
     @Autowired

@@ -8,6 +8,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.TraderDepotDropdown
 import com.suguna.weighment_api_service.admin.dtos.responses.TraderDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.VehicleDropdownDTO;
 import com.suguna.weighment_api_service.admin.services.MasterService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import java.sql.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service("offlineMasterService")
+@ConditionalOnOfflineEnabled
 public class OfflineMasterServiceImpl implements MasterService {
 
     private final JdbcTemplate jdbcTemplate;

@@ -1,5 +1,6 @@
 package com.suguna.weighment_api_service.offline.controller;
 
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.TestEntity;
 import com.suguna.weighment_api_service.offline.repository.TestRepository;
 import java.util.List;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@ConditionalOnOfflineEnabled
 @RequestMapping("/api/offline/test")
 public class OfflineTestController {
 

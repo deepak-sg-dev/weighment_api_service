@@ -8,7 +8,7 @@ public class ScheduleRulesDto {
     private double toleranceMax;
     private String captureMode;
     private PhotoRequirementDto photoRequirement;
-    /** Admin drill-down. Null when no config row exists. {@code weightToleranceLimit} also fills tolerance min and max. */
+    /** Admin drill-down. Null when no config row exists. Tolerance min and max come only from {@code weightToleranceLimit}, or 30 when that limit is null. */
     private ScheduleAdminConfigDto config;
 
     public ScheduleRulesDto() {}
