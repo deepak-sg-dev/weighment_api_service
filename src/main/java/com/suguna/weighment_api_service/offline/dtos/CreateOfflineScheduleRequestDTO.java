@@ -37,4 +37,8 @@ public class CreateOfflineScheduleRequestDTO {
     private BigDecimal totalWeight;
 
     private Integer totalQuantity;
+
+    private Long customerId;   // Optional: Trader ID
+    private String depot;      // Optional: Trader Depot
+
 }

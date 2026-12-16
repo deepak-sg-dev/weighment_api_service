@@ -57,4 +57,19 @@ public class OfflineScheduleCreationController {
         CreateOfflineScheduleResponseDTO created = offlineScheduleService.createOfflineSchedule(request);
         return Response.success("Offline schedule created successfully", created);
     }
+
+    @PostMapping("/trader")
+    @Operation(summary = "Create a Wholesale/Trader schedule (supports 1 or multiple traders) strictly in offline PostgreSQL DB")
+    public ResponseEntity<ApiResponse<CreateOfflineScheduleResponseDTO>> createTraderSchedule(
+            @RequestBody CreateOfflineScheduleRequestDTO request,
+            @RequestHeader(value = "X-DB-Mode", required = false) String dbMode) {
+
+        if ("ONLINE".equalsIgnoreCase(dbMode)) {
+            throw new IllegalArgumentException("Schedule creation is restricted to OFFLINE mode only");
+        }
+
+        request.setOrderCategory("WHOLESALE");
+        CreateOfflineScheduleResponseDTO created = offlineScheduleService.createOfflineSchedule(request);
+        return Response.success("Offline trader schedule created successfully", created);
+    }
 }

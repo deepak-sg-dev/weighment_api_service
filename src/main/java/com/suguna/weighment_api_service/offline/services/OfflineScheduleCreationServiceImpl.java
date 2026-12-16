@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +99,7 @@ public class OfflineScheduleCreationServiceImpl {
             String keyword = "%" + search.trim().toLowerCase() + "%";
             String sql = """
                     SELECT cust_account_id, account_number, party_name
-                    FROM tbl_customer_party
+                    FROM tbl_cust_parties
                     WHERE LOWER(account_number) LIKE ?
                        OR LOWER(party_name) LIKE ?
                     ORDER BY party_name ASC
@@ -113,7 +114,7 @@ public class OfflineScheduleCreationServiceImpl {
 
         String sql = """
                 SELECT cust_account_id, account_number, party_name
-                FROM tbl_customer_party
+                FROM tbl_cust_parties
                 ORDER BY party_name ASC
                 LIMIT 200
                 """;
@@ -137,7 +138,30 @@ public class OfflineScheduleCreationServiceImpl {
 
         LocalDate schedDate = request.getScheduleDate() != null ? request.getScheduleDate() : LocalDate.now();
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime scheduleDateTime = LocalDateTime.of(schedDate, LocalTime.of(now.getHour(), now.getMinute(), now.getSecond()));
+        LocalDateTime scheduleDateTime = LocalDateTime.of(
+                schedDate, LocalTime.of(now.getHour(), now.getMinute(), now.getSecond()));
+
+        if ("WHOLESALE".equals(category)) {
+            return createWholesaleSchedule(
+                    request, category, branchCode, branchName, supervisorCode, supervisorName, scheduleDateTime, now);
+        }
+
+        return createRetailSchedule(
+                request, category, branchCode, branchName, supervisorCode, supervisorName, scheduleDateTime, now);
+    }
+
+    // =========================================================================
+    // RETAIL FLOW (1 Parent Lifting Order + 1 Weighment + Retail Hdr & Dtl)
+    // =========================================================================
+    private CreateOfflineScheduleResponseDTO createRetailSchedule(
+            CreateOfflineScheduleRequestDTO request,
+            String category,
+            String branchCode,
+            String branchName,
+            String supervisorCode,
+            String supervisorName,
+            LocalDateTime scheduleDateTime,
+            LocalDateTime now) {
 
         BigDecimal computedTotalWeight = BigDecimal.ZERO;
         int computedTotalQuantity = 0;
@@ -162,86 +186,37 @@ public class OfflineScheduleCreationServiceImpl {
                 : (internalCustCode != null ? lookupCustomerName(internalCustCode) : null);
 
         // 1. Save parent schedule row in tbl_birds_lifting_order so PostgreSQL generates temp_id
-        OfflineBirdsLiftingOrder order = new OfflineBirdsLiftingOrder();
-        order.setOffIndentId(null);
-        order.setErpIndentId(null);
-        order.setPostedFlag("N");
-        order.setBranchId(request.getBranchId());
-        order.setBranchCode(branchCode);
-        order.setMobileUserEmpId(supervisorCode);
-        order.setSource(category);
-        order.setOrderType(category);
-        order.setVehicleNo(combinedVehicles);
-        order.setNoOfKgs(computedTotalWeight);
-        order.setNoOfBirds(computedTotalQuantity);
-        order.setOrderRequestDate(scheduleDateTime);
-        order.setCreationDate(scheduleDateTime);
-        order.setDiCreationDate(scheduleDateTime);
-        order.setLiftingStatus("PENDING");
-        order.setDownloadFlag("N");
-        order.setApplication("BRO-WEIGHMENT");
-        order.setRefSource("OFFLINE");
-        order.setSyncAt(now);
-        order.setCustomerCode(internalCustCode);
-        order.setCusName(internalCustName);
+        OfflineBirdsLiftingOrder savedOrder = saveLiftingOrder(
+                request,
+                category,
+                branchCode,
+                supervisorCode,
+                combinedVehicles,
+                internalCustCode,
+                internalCustName,
+                computedTotalWeight,
+                computedTotalQuantity,
+                scheduleDateTime,
+                now);
 
-        if (StringUtils.hasText(request.getFarmerCode())) {
-            order.setFarmerCode(request.getFarmerCode().trim());
-        }
-        if (StringUtils.hasText(request.getFarmerName())) {
-            order.setFarmerName(request.getFarmerName().trim());
-        }
-        if (StringUtils.hasText(request.getBirdType())) {
-            order.setBreed(request.getBirdType().trim());
-        }
-
-        OfflineBirdsLiftingOrder savedOrder = liftingOrderRepo.save(order);
-
-        // Set off_indentid to the generated temp_id
-        String offIndentId = String.valueOf(savedOrder.getTempId());
-        savedOrder.setOffIndentId(offIndentId);
-        savedOrder = liftingOrderRepo.save(savedOrder);
+        String offIndentId = savedOrder.getOffIndentId();
 
         // 2. Insert 1 unique row into tbl_birds_weighment with off_scheduleno = offIndentId & Internal Customer only
-        Long maxTransId = offlineJdbc.queryForObject(
-                "SELECT COALESCE(MAX(trans_id), 0) FROM tbl_birds_weighment", Long.class);
-        long nextTransId = (maxTransId != null ? maxTransId : 0L) + 1;
-
-        OfflineBirdsWeighment weighment = new OfflineBirdsWeighment();
-        weighment.setOffScheduleNo(offIndentId);
-        weighment.setScheduleNo(null);
-        weighment.setTransId(nextTransId);
-        weighment.setRefId(nextTransId);
-        weighment.setDcDate(scheduleDateTime);
-        weighment.setOrderDate(scheduleDateTime);
-        weighment.setCreationDate(now);
-        weighment.setBranchCode(branchCode);
-        weighment.setBranchName(branchName);
-        weighment.setCustomerCode(internalCustCode);
-        weighment.setCustomerName(internalCustName);
-        weighment.setVehicleNo(combinedVehicles);
-        weighment.setWmSupervisorCode(supervisorCode);
-        weighment.setWmSupervisorName(supervisorName);
-        weighment.setNetWt(computedTotalWeight);
-        weighment.setNoOfBirds(computedTotalQuantity);
-        weighment.setOrderedQty(BigDecimal.valueOf(computedTotalQuantity));
-        if (computedTotalQuantity > 0) {
-            weighment.setAvgWt(computedTotalWeight.divide(BigDecimal.valueOf(computedTotalQuantity), 3, RoundingMode.HALF_UP));
-        }
-        if (StringUtils.hasText(request.getFarmerCode())) {
-            weighment.setFarmCode(request.getFarmerCode().trim());
-        }
-        if (StringUtils.hasText(request.getFarmerName())) {
-            weighment.setFarmName(request.getFarmerName().trim());
-        }
-        if (StringUtils.hasText(request.getBirdType())) {
-            weighment.setBirdType(request.getBirdType().trim());
-        }
-        weighment.setSource(category);
-        weighment.setStatus("PENDING");
-        weighment.setRefSource("OFFLINE");
-        weighment.setSyncAt(now);
-        weighmentRepo.save(weighment);
+        saveWeighmentRow(
+                request,
+                offIndentId,
+                category,
+                branchCode,
+                branchName,
+                supervisorCode,
+                supervisorName,
+                combinedVehicles,
+                internalCustCode,
+                internalCustName,
+                computedTotalWeight,
+                computedTotalQuantity,
+                scheduleDateTime,
+                now);
 
         // 3. Group external customer lines by vehicleNo and save tbl_retail_order_hdr & tbl_retail_order_dtl
         Map<String, List<OfflineScheduleCustomerLineDTO>> linesByVehicle = request.getCustomers().stream()
@@ -301,6 +276,203 @@ public class OfflineScheduleCreationServiceImpl {
                 .build();
     }
 
+    // =========================================================================
+    // WHOLESALE / TRADER FLOW (1 or Multiple Traders -> Direct Lifting Order + Weighment)
+    // =========================================================================
+    private CreateOfflineScheduleResponseDTO createWholesaleSchedule(
+            CreateOfflineScheduleRequestDTO request,
+            String category,
+            String branchCode,
+            String branchName,
+            String supervisorCode,
+            String supervisorName,
+            LocalDateTime scheduleDateTime,
+            LocalDateTime now) {
+
+        BigDecimal grandTotalWeight = BigDecimal.ZERO;
+        int grandTotalQuantity = 0;
+        List<Long> createdTempIds = new ArrayList<>();
+        List<String> createdOffIndentIds = new ArrayList<>();
+
+        for (OfflineScheduleCustomerLineDTO line : request.getCustomers()) {
+            String vehicleNo = line.getVehicleNo().trim().toUpperCase();
+            String traderCode = line.getCustomerCode().trim();
+            String traderName = lookupTraderName(traderCode);
+            BigDecimal lineWeight = line.getWeight();
+            int lineQty = line.getQuantity();
+
+            // 1. Save Lifting Order directly with Trader (no Retail Hdr/Dtl)
+            OfflineBirdsLiftingOrder savedOrder = saveLiftingOrder(
+                    request,
+                    category,
+                    branchCode,
+                    supervisorCode,
+                    vehicleNo,
+                    traderCode,
+                    traderName,
+                    lineWeight,
+                    lineQty,
+                    scheduleDateTime,
+                    now);
+
+            String offIndentId = savedOrder.getOffIndentId();
+
+            // 2. Save matching row in tbl_birds_weighment with off_scheduleno = offIndentId
+            saveWeighmentRow(
+                    request,
+                    offIndentId,
+                    category,
+                    branchCode,
+                    branchName,
+                    supervisorCode,
+                    supervisorName,
+                    vehicleNo,
+                    traderCode,
+                    traderName,
+                    lineWeight,
+                    lineQty,
+                    scheduleDateTime,
+                    now);
+
+            createdTempIds.add(savedOrder.getTempId());
+            createdOffIndentIds.add(offIndentId);
+            grandTotalWeight = grandTotalWeight.add(lineWeight);
+            grandTotalQuantity += lineQty;
+        }
+
+        String joinedOffIndentIds = String.join(",", createdOffIndentIds);
+
+        log.info("Created {} offline {} (trader) schedule(s) (offIndentIds={}) for branch {}, totalWeight={}, totalQty={}",
+                createdTempIds.size(), category, joinedOffIndentIds, branchCode, grandTotalWeight, grandTotalQuantity);
+
+        return CreateOfflineScheduleResponseDTO.builder()
+                .tempId(createdTempIds.size() == 1 ? createdTempIds.get(0) : null)
+                .offIndentId(joinedOffIndentIds)
+                .orderCategory(category)
+                .branchCode(branchCode)
+                .supervisorEmpCode(supervisorCode)
+                .scheduleDate(scheduleDateTime.format(DATE_TIME_FMT))
+                .customerCount(request.getCustomers().size())
+                .totalWeight(grandTotalWeight)
+                .totalQuantity(grandTotalQuantity)
+                .status("PENDING")
+                .build();
+    }
+
+    // =========================================================================
+    // SHARED HELPERS FOR LIFTING ORDER & WEIGHMENT
+    // =========================================================================
+    private OfflineBirdsLiftingOrder saveLiftingOrder(
+            CreateOfflineScheduleRequestDTO request,
+            String category,
+            String branchCode,
+            String supervisorCode,
+            String vehicleNo,
+            String customerCode,
+            String customerName,
+            BigDecimal weight,
+            int quantity,
+            LocalDateTime scheduleDateTime,
+            LocalDateTime now) {
+
+        OfflineBirdsLiftingOrder order = new OfflineBirdsLiftingOrder();
+        order.setOffIndentId(null);
+        order.setErpIndentId(null);
+        order.setPostedFlag("N");
+        order.setBranchId(request.getBranchId());
+        order.setBranchCode(branchCode);
+        order.setMobileUserEmpId(supervisorCode);
+        order.setSource(category);
+        order.setOrderType(category);
+        order.setVehicleNo(vehicleNo);
+        order.setNoOfKgs(weight);
+        order.setNoOfBirds(quantity);
+        order.setOrderRequestDate(scheduleDateTime);
+        order.setCreationDate(scheduleDateTime);
+        order.setDiCreationDate(scheduleDateTime);
+        order.setLiftingStatus("PENDING");
+        order.setDownloadFlag("N");
+        order.setApplication("BRO-WEIGHMENT");
+        order.setRefSource("OFFLINE");
+        order.setSyncAt(now);
+        order.setCustomerCode(customerCode);
+        order.setCusName(customerName);
+
+        if (StringUtils.hasText(request.getFarmerCode())) {
+            order.setFarmerCode(request.getFarmerCode().trim());
+        }
+        if (StringUtils.hasText(request.getFarmerName())) {
+            order.setFarmerName(request.getFarmerName().trim());
+        }
+        if (StringUtils.hasText(request.getBirdType())) {
+            order.setBreed(request.getBirdType().trim());
+        }
+
+        OfflineBirdsLiftingOrder savedOrder = liftingOrderRepo.save(order);
+
+        // Set off_indentid to the generated temp_id
+        String offIndentId = String.valueOf(savedOrder.getTempId());
+        savedOrder.setOffIndentId(offIndentId);
+        return liftingOrderRepo.save(savedOrder);
+    }
+
+    private void saveWeighmentRow(
+            CreateOfflineScheduleRequestDTO request,
+            String offIndentId,
+            String category,
+            String branchCode,
+            String branchName,
+            String supervisorCode,
+            String supervisorName,
+            String vehicleNo,
+            String customerCode,
+            String customerName,
+            BigDecimal weight,
+            int quantity,
+            LocalDateTime scheduleDateTime,
+            LocalDateTime now) {
+
+        Long maxTransId = offlineJdbc.queryForObject(
+                "SELECT COALESCE(MAX(trans_id), 0) FROM tbl_birds_weighment", Long.class);
+        long nextTransId = (maxTransId != null ? maxTransId : 0L) + 1;
+
+        OfflineBirdsWeighment weighment = new OfflineBirdsWeighment();
+        weighment.setOffScheduleNo(offIndentId);
+        weighment.setScheduleNo(null);
+        weighment.setTransId(nextTransId);
+        weighment.setRefId(nextTransId);
+        weighment.setDcDate(scheduleDateTime);
+        weighment.setOrderDate(scheduleDateTime);
+        weighment.setCreationDate(now);
+        weighment.setBranchCode(branchCode);
+        weighment.setBranchName(branchName);
+        weighment.setCustomerCode(customerCode);
+        weighment.setCustomerName(customerName);
+        weighment.setVehicleNo(vehicleNo);
+        weighment.setWmSupervisorCode(supervisorCode);
+        weighment.setWmSupervisorName(supervisorName);
+        weighment.setNetWt(weight);
+        weighment.setNoOfBirds(quantity);
+        weighment.setOrderedQty(BigDecimal.valueOf(quantity));
+        if (quantity > 0) {
+            weighment.setAvgWt(weight.divide(BigDecimal.valueOf(quantity), 3, RoundingMode.HALF_UP));
+        }
+        if (StringUtils.hasText(request.getFarmerCode())) {
+            weighment.setFarmCode(request.getFarmerCode().trim());
+        }
+        if (StringUtils.hasText(request.getFarmerName())) {
+            weighment.setFarmName(request.getFarmerName().trim());
+        }
+        if (StringUtils.hasText(request.getBirdType())) {
+            weighment.setBirdType(request.getBirdType().trim());
+        }
+        weighment.setSource(category);
+        weighment.setStatus("PENDING");
+        weighment.setRefSource("OFFLINE");
+        weighment.setSyncAt(now);
+        weighmentRepo.save(weighment);
+    }
+
     private String lookupBranchName(String branchCode) {
         List<String> results = offlineJdbc.query(
                 "SELECT branch_name FROM tbl_organization WHERE branch_code = ? LIMIT 1",
@@ -319,10 +491,30 @@ public class OfflineScheduleCreationServiceImpl {
 
     private String lookupCustomerName(String accountNumber) {
         List<String> results = offlineJdbc.query(
-                "SELECT party_name FROM tbl_customer_party WHERE TRIM(account_number) = ? LIMIT 1",
+                "SELECT party_name FROM tbl_cust_parties WHERE TRIM(account_number) = ? LIMIT 1",
                 (rs, rowNum) -> rs.getString("party_name"),
                 accountNumber);
         return results.isEmpty() ? null : results.get(0);
+    }
+
+    private String lookupTraderName(String traderCode) {
+        List<String> results = offlineJdbc.query(
+                "SELECT party_name FROM tbl_cust_parties WHERE TRIM(account_number) = ? LIMIT 1",
+                (rs, rowNum) -> rs.getString("party_name"),
+                traderCode);
+        if (!results.isEmpty()) {
+            return results.get(0);
+        }
+        if (traderCode.matches("\\d+")) {
+            List<String> idResults = offlineJdbc.query(
+                    "SELECT party_name FROM tbl_cust_parties WHERE cust_account_id = ? LIMIT 1",
+                    (rs, rowNum) -> rs.getString("party_name"),
+                    Long.parseLong(traderCode));
+            if (!idResults.isEmpty()) {
+                return idResults.get(0);
+            }
+        }
+        return null;
     }
 
     private void validateRequest(CreateOfflineScheduleRequestDTO request) {
