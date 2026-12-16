@@ -38,6 +38,9 @@ public class Supervisor {
     @Column(name = "ANDROIDID")
     private String androidId;
 
+    @Column(name = "LINE_ID")
+    private String lineId;
+
     @Column(name = "STATUS")
     private String status;
 

@@ -9,6 +9,8 @@ import com.suguna.weighment_api_service.admin.dtos.requests.RetailScheduleFilter
 import com.suguna.weighment_api_service.admin.dtos.responses.RetailScheduleReportResponse;
 import com.suguna.weighment_api_service.admin.entities.*;
 import com.suguna.weighment_api_service.admin.repositories.RetailScheduleReport_1Repository;
+import com.suguna.weighment_api_service.admin.repositories.SugMaiRetailOrderDtlRepository;
+import com.suguna.weighment_api_service.admin.repositories.SugMaiRetailOrderHdrRepository;
 import com.suguna.weighment_api_service.admin.services.RetailScheduleReport_1Service;
 import com.suguna.weighment_api_service.admin.specifications.ReportScheduleSpecification_1;
 import com.suguna.weighment_api_service.admin.utils.CommonPdfPageEvent;
@@ -34,13 +36,15 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
-@Service
+@Service("onlineRetailScheduleReportService")
 @RequiredArgsConstructor
 public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1Service {
 
@@ -50,6 +54,8 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
     private static final int IN_LIMIT = 999;
 
     private final RetailScheduleReport_1Repository scheduleRepo;
+    private final SugMaiRetailOrderHdrRepository retailHdrRepository;
+    private final SugMaiRetailOrderDtlRepository retailDtlRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -64,9 +70,12 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
 
         long t0 = System.currentTimeMillis();
 
-        // 1. Fetch base schedule entities using indexed specification
+        // 1. Fetch base schedule entities using indexed specification (RETAIL source only)
         List<BirdsLiftingOrderEntity_1> schedules =
-                scheduleRepo.findAll(ReportScheduleSpecification_1.withFilters(filter));
+                scheduleRepo.findAll(ReportScheduleSpecification_1.withFilters(filter))
+                        .stream()
+                        .filter(s -> "RETAIL".equalsIgnoreCase(s.getSource()))
+                        .toList();
 
         long t1 = System.currentTimeMillis();
         log.info("RetailScheduleReport Step 1 (schedules={}) took {} ms", schedules.size(), (t1 - t0));
@@ -87,29 +96,41 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                         OrganizationMvEntity_1::getBranchName,
                         (a, b) -> a));
 
-        // 3. Supervisor lookup map
+        // 3. Supervisor lookup map (preserves leading zeros like "039192")
         Set<String> empCodes = schedules.stream()
                 .map(BirdsLiftingOrderEntity_1::getMobileUserEmpId)
-                .filter(Objects::nonNull)
-                .map(String::valueOf)
+                .filter(StringUtils::hasText)
+                .map(String::trim)
                 .collect(Collectors.toSet());
 
         Map<String, String> supervisorMap = findByFieldIn(DeviceDataEntity_1.class, "empCode", empCodes).stream()
                 .collect(Collectors.toMap(
-                        DeviceDataEntity_1::getEmpCode,
+                        d -> d.getEmpCode().trim(),
                         DeviceDataEntity_1::getEmpName,
                         (a, b) -> a));
 
-        // 4. Retail orders lookup filtered ONLY by the matched ERP Indent IDs
-        Set<String> erpIndentIds = schedules.stream()
-                .map(BirdsLiftingOrderEntity_1::getErpIndentId)
+        // 4. Fast Retail Headers & Details lookup via branchCode + vehicleNo
+        Set<String> vehicleNos = schedules.stream()
+                .map(BirdsLiftingOrderEntity_1::getVehicleNo)
                 .filter(StringUtils::hasText)
                 .collect(Collectors.toSet());
 
-        Map<String, List<RetailOrderDtlEntity_1>> retailOrderByIndentMap = loadRetailOrdersByIndent(erpIndentIds);
+        List<SugMaiRetailOrderHdr> retailHeaders = (branchCodes.isEmpty() || vehicleNos.isEmpty())
+                ? Collections.emptyList()
+                : retailHdrRepository.findByBrBranchCodeInAndVehicleNoIn(branchCodes, vehicleNos);
+
+        Set<BigDecimal> headerIds = retailHeaders.stream()
+                .map(SugMaiRetailOrderHdr::getHeaderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<BigDecimal, List<SugMaiRetailOrderDtl>> detailsByHeaderId = headerIds.isEmpty()
+                ? Collections.emptyMap()
+                : retailDtlRepository.findByHeaderIdInOrderByLineIdAsc(headerIds).stream()
+                .collect(Collectors.groupingBy(SugMaiRetailOrderDtl::getHeaderId));
 
         long t2 = System.currentTimeMillis();
-        log.info("RetailScheduleReport Step 4 (retailOrders indents={}) took {} ms", retailOrderByIndentMap.size(), (t2 - t1));
+        log.info("RetailScheduleReport Step 4 (retailHeaders={}) took {} ms", retailHeaders.size(), (t2 - t1));
 
         // 5. Collect all distinct customer account numbers
         Set<String> accountNumbers = new HashSet<>();
@@ -117,12 +138,11 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             if (s.getCustomerCode() != null) {
                 accountNumbers.add(String.valueOf(s.getCustomerCode()));
             }
-            List<RetailOrderDtlEntity_1> dtls = retailOrderByIndentMap.get(s.getErpIndentId());
-            if (dtls != null) {
-                for (RetailOrderDtlEntity_1 d : dtls) {
-                    if (StringUtils.hasText(d.getCustomerCode())) {
-                        accountNumbers.add(d.getCustomerCode());
-                    }
+        }
+        for (List<SugMaiRetailOrderDtl> dtls : detailsByHeaderId.values()) {
+            for (SugMaiRetailOrderDtl d : dtls) {
+                if (StringUtils.hasText(d.getCustomerCode())) {
+                    accountNumbers.add(d.getCustomerCode().trim());
                 }
             }
         }
@@ -147,22 +167,27 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
         log.info("RetailScheduleReport Step 6 (customers={}) took {} ms", accounts.size(), (t3 - t2));
 
         // 7. Assemble final report rows
+        Set<BigDecimal> usedHeaderIds = new HashSet<>();
         List<RetailScheduleReportResponse> responseList = new ArrayList<>();
+
         for (BirdsLiftingOrderEntity_1 s : schedules) {
             String branchName = branchMap.get(s.getBranchCode());
-            String supervisor = s.getMobileUserEmpId() != null
-                    ? supervisorMap.get(String.valueOf(s.getMobileUserEmpId()))
+            String supervisor = StringUtils.hasText(s.getMobileUserEmpId())
+                    ? supervisorMap.get(s.getMobileUserEmpId().trim())
                     : null;
             String downloadLog = formatDownloadLog(s);
             String defaultCustCode = s.getCustomerCode() != null ? String.valueOf(s.getCustomerCode()) : null;
 
-            List<RetailOrderDtlEntity_1> orders = retailOrderByIndentMap.get(s.getErpIndentId());
-            if (orders == null || orders.isEmpty()) {
-                CustomerAccountEntity_1 acct = defaultCustCode != null ? accountByNumber.get(defaultCustCode) : null;
-                String custName = (acct != null && partyNameMap.get(acct.getPartyId()) != null)
-                        ? partyNameMap.get(acct.getPartyId())
-                        : s.getCusName();
-                String custAddr = acct != null ? addressByCustAcctId.get(acct.getCustAccountId()) : null;
+            CustomerAccountEntity_1 internalAcct = defaultCustCode != null ? accountByNumber.get(defaultCustCode) : null;
+            String internalCustName = (internalAcct != null && partyNameMap.get(internalAcct.getPartyId()) != null)
+                    ? partyNameMap.get(internalAcct.getPartyId())
+                    : s.getCusName();
+
+            List<SugMaiRetailOrderDtl> orders = findMatchingRetailDetails(
+                    s, retailHeaders, detailsByHeaderId, usedHeaderIds);
+
+            if (orders.isEmpty()) {
+                String custAddr = internalAcct != null ? addressByCustAcctId.get(internalAcct.getCustAccountId()) : null;
 
                 responseList.add(RetailScheduleReportResponse.builder()
                         .scheduleDate(s.getCreationDate() != null ? s.getCreationDate().format(DATE_TIME_FMT) : null)
@@ -170,24 +195,36 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                         .supervisor(supervisor)
                         .farmName(s.getFarmerName())
                         .customerCode(defaultCustCode)
-                        .customerName(custName)
+                        .customerName(internalCustName)
+                        .internalCustomerName(internalCustName)
+                        .externalCustomerName(null)
                         .customerAddress(custAddr)
                         .weight(null)
                         .quantity(null)
-                        .deliveryStatus(null)
+                        .deliveryStatus(s.getDeliveryStatus())
                         .deliveryDate(null)
                         .downloadLog(downloadLog)
-                        .erpSchCode(s.getErpIndentId())
+                        .scheduleCode(s.getErpIndentId())
                         .status(s.getLiftingStatus())
                         .build());
             } else {
-                for (RetailOrderDtlEntity_1 d : orders) {
-                    String effCustCode = StringUtils.hasText(d.getCustomerCode()) ? d.getCustomerCode() : defaultCustCode;
-                    CustomerAccountEntity_1 acct = effCustCode != null ? accountByNumber.get(effCustCode) : null;
-                    String custName = (acct != null && partyNameMap.get(acct.getPartyId()) != null)
-                            ? partyNameMap.get(acct.getPartyId())
-                            : s.getCusName();
-                    String custAddr = acct != null ? addressByCustAcctId.get(acct.getCustAccountId()) : null;
+                for (SugMaiRetailOrderDtl d : orders) {
+                    String effCustCode = StringUtils.hasText(d.getCustomerCode()) ? d.getCustomerCode().trim() : defaultCustCode;
+                    CustomerAccountEntity_1 extAcct = effCustCode != null ? accountByNumber.get(effCustCode) : null;
+                    String externalCustName = (extAcct != null && partyNameMap.get(extAcct.getPartyId()) != null)
+                            ? partyNameMap.get(extAcct.getPartyId())
+                            : effCustCode;
+                    String custAddr = extAcct != null
+                            ? addressByCustAcctId.get(extAcct.getCustAccountId())
+                            : (internalAcct != null ? addressByCustAcctId.get(internalAcct.getCustAccountId()) : null);
+
+                    String lineDeliveryStatus = StringUtils.hasText(d.getDelvStatus())
+                            ? d.getDelvStatus()
+                            : s.getDeliveryStatus();
+                    String lineStatus = StringUtils.hasText(d.getDelvStatus())
+                            ? d.getDelvStatus()
+                            : s.getLiftingStatus();
+                    LocalDateTime delvTime = d.getDelvEndDt() != null ? d.getDelvEndDt() : d.getDelvStartDt();
 
                     responseList.add(RetailScheduleReportResponse.builder()
                             .scheduleDate(s.getCreationDate() != null ? s.getCreationDate().format(DATE_TIME_FMT) : null)
@@ -195,15 +232,17 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                             .supervisor(supervisor)
                             .farmName(s.getFarmerName())
                             .customerCode(effCustCode)
-                            .customerName(custName)
+                            .customerName(externalCustName)
+                            .internalCustomerName(internalCustName)
+                            .externalCustomerName(externalCustName)
                             .customerAddress(custAddr)
                             .weight(d.getWeight())
                             .quantity(d.getQuantity())
-                            .deliveryStatus(d.getDelvStatus())
-                            .deliveryDate(d.getDelvEndDt() != null ? d.getDelvEndDt().format(DATE_TIME_FMT) : null)
+                            .deliveryStatus(lineDeliveryStatus)
+                            .deliveryDate(delvTime != null ? delvTime.format(DOWNLOAD_TIME_FMT) : null)
                             .downloadLog(downloadLog)
-                            .erpSchCode(s.getErpIndentId())
-                            .status(s.getLiftingStatus())
+                            .scheduleCode(s.getErpIndentId())
+                            .status(lineStatus)
                             .build());
                 }
             }
@@ -211,6 +250,64 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
 
         log.info("RetailScheduleReport total time: {} ms (rows={})", (System.currentTimeMillis() - t0), responseList.size());
         return responseList;
+    }
+
+    private List<SugMaiRetailOrderDtl> findMatchingRetailDetails(
+            BirdsLiftingOrderEntity_1 order,
+            List<SugMaiRetailOrderHdr> headers,
+            Map<BigDecimal, List<SugMaiRetailOrderDtl>> detailsByHeaderId,
+            Set<BigDecimal> usedHeaderIds) {
+
+        LocalDateTime refDate = order.getOrderRequestDate() != null
+                ? order.getOrderRequestDate()
+                : order.getCreationDate();
+
+        if (!StringUtils.hasText(order.getBranchCode()) || !StringUtils.hasText(order.getVehicleNo()) || refDate == null) {
+            return Collections.emptyList();
+        }
+
+        for (SugMaiRetailOrderHdr hdr : headers) {
+            if (hdr.getHeaderId() == null || usedHeaderIds.contains(hdr.getHeaderId())) {
+                continue;
+            }
+            if (!order.getBranchCode().equalsIgnoreCase(hdr.getBrBranchCode())) {
+                continue;
+            }
+            if (!order.getVehicleNo().equalsIgnoreCase(hdr.getVehicleNo())) {
+                continue;
+            }
+            if (hdr.getTransDate() == null
+                    || !hdr.getTransDate().toLocalDate().equals(refDate.toLocalDate())) {
+                continue;
+            }
+            if (hdr.getCreationDate() != null) {
+                long diffSeconds = Math.abs(
+                        Duration.between(hdr.getCreationDate(), refDate).getSeconds());
+                if (diffSeconds > 600) {
+                    continue;
+                }
+            }
+
+            List<SugMaiRetailOrderDtl> dtls = detailsByHeaderId.getOrDefault(hdr.getHeaderId(), Collections.emptyList());
+            if (dtls.isEmpty()) {
+                continue;
+            }
+
+            if (order.getNoOfKgs() != null) {
+                double totalDtlWeight = dtls.stream()
+                        .map(SugMaiRetailOrderDtl::getWeight)
+                        .filter(Objects::nonNull)
+                        .mapToDouble(BigDecimal::doubleValue)
+                        .sum();
+                if (Math.abs(totalDtlWeight - order.getNoOfKgs().doubleValue()) > 0.01) {
+                    continue;
+                }
+            }
+
+            usedHeaderIds.add(hdr.getHeaderId());
+            return dtls;
+        }
+        return Collections.emptyList();
     }
 
     @Override
@@ -274,7 +371,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                     "Schedule Date", "Branch Name", "Supervisor", "Farm Name",
                     "Customer Code", "Customer Name", "Customer Address",
                     "Weight", "Quantity", "Delivery Status", "Delivery Date",
-                    "Download Log", "ERP Sch Code", "Status"
+                    "Download Log", "Schedule Code", "Status"
             };
 
             Row headerRow = sheet.createRow(rowIdx++);
@@ -298,7 +395,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 row.createCell(9).setCellValue(d.getDeliveryStatus() != null ? d.getDeliveryStatus() : "");
                 row.createCell(10).setCellValue(d.getDeliveryDate() != null ? d.getDeliveryDate() : "");
                 row.createCell(11).setCellValue(d.getDownloadLog() != null ? d.getDownloadLog() : "");
-                row.createCell(12).setCellValue(d.getErpSchCode() != null ? d.getErpSchCode() : "");
+                row.createCell(12).setCellValue(d.getScheduleCode() != null ? d.getScheduleCode() : "");
                 row.createCell(13).setCellValue(d.getStatus() != null ? d.getStatus() : "");
             }
 
@@ -375,7 +472,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             table.addCell(PdfTableUtil.headerCellLeft("Delivery Status"));
             table.addCell(PdfTableUtil.headerCellLeft("Delivery Date"));
             table.addCell(PdfTableUtil.headerCellLeft("Download Log"));
-            table.addCell(PdfTableUtil.headerCellLeft("ERP Sch Code"));
+            table.addCell(PdfTableUtil.headerCellLeft("Schedule Code"));
             table.addCell(PdfTableUtil.headerCellLeft("Status"));
 
             Color evenBg = new Color(250, 250, 250);
@@ -397,7 +494,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 table.addCell(PdfTableUtil.dataCell(d.getDeliveryStatus(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getDeliveryDate(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getDownloadLog(), rowBg));
-                table.addCell(PdfTableUtil.dataCell(d.getErpSchCode(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getScheduleCode(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getStatus(), rowBg));
             }
 
@@ -442,83 +539,6 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             results.addAll(entityManager.createQuery(cq).getResultList());
         }
         return results;
-    }
-
-    private Map<String, List<RetailOrderDtlEntity_1>> loadRetailOrdersByIndent(Set<String> erpIndentIds) {
-        if (erpIndentIds == null || erpIndentIds.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        // 1. Fetch ONLY OE order lines matching the filtered schedule ERP Indent IDs
-        List<OeOrderLineEntity_1> oeLines = findByFieldIn(OeOrderLineEntity_1.class, "attribute2", erpIndentIds);
-        if (oeLines.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Set<Long> oeHeaderIds = oeLines.stream()
-                .map(OeOrderLineEntity_1::getHeaderId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-
-        // 2. Fetch ONLY matching OE order headers
-        List<OeOrderHeaderEntity_1> oeHeaders = findByFieldIn(OeOrderHeaderEntity_1.class, "headerId", oeHeaderIds);
-        if (oeHeaders.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Map<Long, Long> reqHdrIdByOeHdrId = new HashMap<>();
-        Set<Long> reqHeaderIds = new HashSet<>();
-        for (OeOrderHeaderEntity_1 oh : oeHeaders) {
-            if (oh.getSourceDocumentId() != null) {
-                reqHdrIdByOeHdrId.put(oh.getHeaderId(), oh.getSourceDocumentId());
-                reqHeaderIds.add(oh.getSourceDocumentId());
-            }
-        }
-
-        if (reqHeaderIds.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        // 3. Fetch ONLY matching Retail Order Headers
-        List<RetailOrderHdrEntity_1> hdrs = findByFieldIn(RetailOrderHdrEntity_1.class, "reqHeaderId", reqHeaderIds);
-        if (hdrs.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Map<Long, Long> retailHdrIdByReqHdrId = hdrs.stream()
-                .filter(h -> h.getReqHeaderId() != null)
-                .collect(Collectors.toMap(RetailOrderHdrEntity_1::getReqHeaderId, RetailOrderHdrEntity_1::getHeaderId, (a, b) -> a));
-
-        Map<Long, Long> retailHdrIdByOeHdrId = new HashMap<>();
-        for (Map.Entry<Long, Long> entry : reqHdrIdByOeHdrId.entrySet()) {
-            Long retailHdrId = retailHdrIdByReqHdrId.get(entry.getValue());
-            if (retailHdrId != null) {
-                retailHdrIdByOeHdrId.put(entry.getKey(), retailHdrId);
-            }
-        }
-
-        if (retailHdrIdByOeHdrId.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        // 4. Fetch ONLY matching Retail Order Details
-        List<RetailOrderDtlEntity_1> dtls = findByFieldIn(
-                RetailOrderDtlEntity_1.class, "headerId", new HashSet<>(retailHdrIdByOeHdrId.values()));
-
-        Map<Long, List<RetailOrderDtlEntity_1>> dtlsByRetailHdrId = dtls.stream()
-                .collect(Collectors.groupingBy(RetailOrderDtlEntity_1::getHeaderId));
-
-        Map<String, List<RetailOrderDtlEntity_1>> result = new HashMap<>();
-        for (OeOrderLineEntity_1 line : oeLines) {
-            if (StringUtils.hasText(line.getAttribute2())) {
-                Long retailHdrId = retailHdrIdByOeHdrId.get(line.getHeaderId());
-                List<RetailOrderDtlEntity_1> matchedDtls = dtlsByRetailHdrId.get(retailHdrId);
-                if (matchedDtls != null) {
-                    result.computeIfAbsent(line.getAttribute2(), k -> new ArrayList<>()).addAll(matchedDtls);
-                }
-            }
-        }
-        return result;
     }
 
     private Map<Long, String> loadPrimaryAddresses(List<CustomerAccountEntity_1> accounts) {
