@@ -2,6 +2,7 @@ package com.suguna.weighment_api_service.offline.controller;
 
 import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.dtos.CreateOfflineScheduleRequestDTO;
 import com.suguna.weighment_api_service.offline.dtos.CreateOfflineScheduleResponseDTO;
 import com.suguna.weighment_api_service.offline.dtos.OfflineDropdownItemDTO;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/offline/schedules")
+@ConditionalOnOfflineEnabled
 @RequiredArgsConstructor
 @Tag(name = "Offline Schedule Creation", description = "Offline-only endpoints for creating Retail, Wholesale, and Breeder schedules")
 public class OfflineScheduleCreationController {

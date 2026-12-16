@@ -1,5 +1,6 @@
 package com.suguna.weighment_api_service.offline.services;
 
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.dtos.CreateOfflineScheduleRequestDTO;
 import com.suguna.weighment_api_service.offline.dtos.CreateOfflineScheduleResponseDTO;
 import com.suguna.weighment_api_service.offline.dtos.OfflineDropdownItemDTO;
@@ -34,6 +35,7 @@ import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service
+@ConditionalOnOfflineEnabled
 public class OfflineScheduleCreationServiceImpl {
 
     private static final Set<String> ALLOWED_CATEGORIES = Set.of("RETAIL", "WHOLESALE", "BREEDER");

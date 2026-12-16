@@ -10,6 +10,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.RetailScheduleRepor
 import com.suguna.weighment_api_service.admin.services.RetailScheduleReport_1Service;
 import com.suguna.weighment_api_service.admin.utils.CommonPdfPageEvent;
 import com.suguna.weighment_api_service.admin.utils.PdfTableUtil;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.*;
 import com.suguna.weighment_api_service.offline.repository.OfflineRetailScheduleReportRepository;
 import com.suguna.weighment_api_service.offline.specifications.OfflineReportScheduleSpecification;
@@ -41,6 +42,7 @@ import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service("offlineRetailScheduleReportService")
+@ConditionalOnOfflineEnabled
 @RequiredArgsConstructor
 public class OfflineRetailScheduleReportServiceImpl implements RetailScheduleReport_1Service {
 

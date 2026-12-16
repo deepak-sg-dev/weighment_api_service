@@ -12,6 +12,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.services.FarmerReportService;
 import com.suguna.weighment_api_service.admin.utils.CommonPdfPageEvent;
 import com.suguna.weighment_api_service.admin.utils.PdfTableUtil;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.repository.OfflineFarmerReportRepository;
 import java.awt.Color;
 import java.io.ByteArrayInputStream;
@@ -37,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @Service("offlineFarmerReportService")
+@ConditionalOnOfflineEnabled
 @RequiredArgsConstructor
 public class OfflineFarmerReportServiceImpl implements FarmerReportService {
 

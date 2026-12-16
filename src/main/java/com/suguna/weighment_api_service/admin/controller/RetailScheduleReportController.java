@@ -6,11 +6,11 @@ import com.suguna.weighment_api_service.admin.services.RetailScheduleReport_1Ser
 import jakarta.validation.Valid;
 import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.InputStreamResource;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +19,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/reports/retail-schedule")
 public class RetailScheduleReportController {
+
+    private static final DateTimeFormatter DMY_FMT = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
     @Autowired
     @Qualifier("onlineRetailScheduleReportService")
@@ -35,14 +37,16 @@ public class RetailScheduleReportController {
     @GetMapping
     public ResponseEntity<List<RetailScheduleReportResponse>> getRetailScheduleReport(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
-            @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
-            @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
+            @RequestParam String fromDate,
+            @RequestParam String toDate,
             @RequestParam(required = false) String npickScheduleNo,
             @RequestParam(required = false) String erpScheduleNo,
             @RequestParam(defaultValue = "All") String status,
             @RequestParam(required = false) String branchCode) {
 
-        RetailScheduleFilterRequest filter = buildFilter(fromDate, toDate, npickScheduleNo, erpScheduleNo, status, branchCode);
+        RetailScheduleFilterRequest filter = buildFilter(
+                parseFlexibleDate(fromDate), parseFlexibleDate(toDate),
+                npickScheduleNo, erpScheduleNo, status, branchCode);
         return ResponseEntity.ok(resolveService(dbMode).getRetailScheduleReport(filter));
     }
 
@@ -59,14 +63,16 @@ public class RetailScheduleReportController {
     @GetMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportRetailScheduleExcelGet(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
-            @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
-            @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
+            @RequestParam String fromDate,
+            @RequestParam String toDate,
             @RequestParam(required = false) String npickScheduleNo,
             @RequestParam(required = false) String erpScheduleNo,
             @RequestParam(defaultValue = "All") String status,
             @RequestParam(required = false) String branchCode) {
 
-        RetailScheduleFilterRequest filter = buildFilter(fromDate, toDate, npickScheduleNo, erpScheduleNo, status, branchCode);
+        RetailScheduleFilterRequest filter = buildFilter(
+                parseFlexibleDate(fromDate), parseFlexibleDate(toDate),
+                npickScheduleNo, erpScheduleNo, status, branchCode);
         return buildExcelResponse(dbMode, filter);
     }
 
@@ -83,14 +89,16 @@ public class RetailScheduleReportController {
     @GetMapping("/export/pdf")
     public ResponseEntity<InputStreamResource> exportRetailSchedulePdfGet(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
-            @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
-            @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
+            @RequestParam String fromDate,
+            @RequestParam String toDate,
             @RequestParam(required = false) String npickScheduleNo,
             @RequestParam(required = false) String erpScheduleNo,
             @RequestParam(defaultValue = "All") String status,
             @RequestParam(required = false) String branchCode) {
 
-        RetailScheduleFilterRequest filter = buildFilter(fromDate, toDate, npickScheduleNo, erpScheduleNo, status, branchCode);
+        RetailScheduleFilterRequest filter = buildFilter(
+                parseFlexibleDate(fromDate), parseFlexibleDate(toDate),
+                npickScheduleNo, erpScheduleNo, status, branchCode);
         return buildPdfResponse(dbMode, filter);
     }
 
@@ -103,6 +111,17 @@ public class RetailScheduleReportController {
     }
 
     // ==================== PRIVATE HELPERS ====================
+
+    private LocalDate parseFlexibleDate(String dateStr) {
+        if (dateStr == null || dateStr.isBlank()) {
+            return null;
+        }
+        String trimmed = dateStr.trim();
+        if (trimmed.indexOf('-') == 2) {
+            return LocalDate.parse(trimmed, DMY_FMT);
+        }
+        return LocalDate.parse(trimmed);
+    }
 
     private RetailScheduleFilterRequest buildFilter(
             LocalDate fromDate, LocalDate toDate, String npickScheduleNo,

@@ -9,11 +9,11 @@ import com.suguna.weighment_api_service.admin.services.DailyReportService;
 import jakarta.validation.Valid;
 import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.InputStreamResource;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/reports/daily-report")
 public class DailyReportController {
+
+    private static final DateTimeFormatter DMY_FMT = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
     @Autowired
     @Qualifier("onlineDailyReportService")
@@ -38,15 +40,17 @@ public class DailyReportController {
     @GetMapping
     public ResponseEntity<ApiResponse<DailyReportListResponse>> getDailyReport(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate date,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
             @RequestParam(required = false) String branchCode,
             @RequestParam(required = false) String farmCode,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer limit) {
 
-        DailyReportFilterRequest filter = buildFilter(date, fromDate, toDate, branchCode, farmCode, page, limit);
+        DailyReportFilterRequest filter = buildFilter(
+                parseFlexibleDate(date), parseFlexibleDate(fromDate), parseFlexibleDate(toDate),
+                branchCode, farmCode, page, limit);
 
         return Response.success(
                 "Daily report fetched successfully",
@@ -70,13 +74,15 @@ public class DailyReportController {
     @GetMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportDailyReportExcelGet(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate date,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
             @RequestParam(required = false) String branchCode,
             @RequestParam(required = false) String farmCode) {
 
-        DailyReportFilterRequest filter = buildFilter(date, fromDate, toDate, branchCode, farmCode, null, null);
+        DailyReportFilterRequest filter = buildFilter(
+                parseFlexibleDate(date), parseFlexibleDate(fromDate), parseFlexibleDate(toDate),
+                branchCode, farmCode, null, null);
         return buildExcelResponse(dbMode, filter);
     }
 
@@ -93,13 +99,15 @@ public class DailyReportController {
     @GetMapping("/export/pdf")
     public ResponseEntity<InputStreamResource> exportDailyReportPdfGet(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate date,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
             @RequestParam(required = false) String branchCode,
             @RequestParam(required = false) String farmCode) {
 
-        DailyReportFilterRequest filter = buildFilter(date, fromDate, toDate, branchCode, farmCode, null, null);
+        DailyReportFilterRequest filter = buildFilter(
+                parseFlexibleDate(date), parseFlexibleDate(fromDate), parseFlexibleDate(toDate),
+                branchCode, farmCode, null, null);
         return buildPdfResponse(dbMode, filter);
     }
 
@@ -112,6 +120,17 @@ public class DailyReportController {
     }
 
     // ==================== PRIVATE HELPERS ====================
+
+    private LocalDate parseFlexibleDate(String dateStr) {
+        if (dateStr == null || dateStr.isBlank()) {
+            return null;
+        }
+        String trimmed = dateStr.trim();
+        if (trimmed.indexOf('-') == 2) {
+            return LocalDate.parse(trimmed, DMY_FMT);
+        }
+        return LocalDate.parse(trimmed);
+    }
 
     private DailyReportFilterRequest buildFilter(
             LocalDate date, LocalDate fromDate, LocalDate toDate,

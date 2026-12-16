@@ -1,9 +1,11 @@
 package com.suguna.weighment_api_service.offline.services;
 
+import com.suguna.weighment_api_service.admin.dtos.responses.AdminScheduleDetailResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.NewPaginationDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.NewScheduleItemDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.NewScheduleListResponseDTO;
 import com.suguna.weighment_api_service.admin.services.NewScheduleService;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineBirdsLiftingOrder;
 import com.suguna.weighment_api_service.offline.entity.OfflineRetailOrderDtl;
 import com.suguna.weighment_api_service.offline.entity.OfflineRetailOrderHdr;
@@ -28,12 +30,15 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service("offlineNewScheduleService")
+@ConditionalOnOfflineEnabled
 public class OfflineNewScheduleServiceImpl implements NewScheduleService {
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
@@ -66,7 +71,8 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
             String depot,
             String vehicleId,
             String pickupDate,
-            String status) {
+            String status,
+            String source) {
 
         int currentPage = (page != null && page > 0) ? page : 1;
         int pageSize = (limit != null && limit > 0) ? limit : 10;
@@ -82,37 +88,24 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
         );
 
         Page<OfflineBirdsLiftingOrder> schedules = repository.findAll(
-                buildSpecification(branchId, supervisorId, traderId, depot, vehicleId, pickupDate, status, search),
+                buildSpecification(branchId, supervisorId, traderId, depot, vehicleId, pickupDate, status, search, source),
                 pageable);
 
         List<OfflineBirdsLiftingOrder> content = schedules.getContent();
 
-        // 1. Lookup Branch Names from tbl_organization
-        Map<Long, String> branchNameMap = new HashMap<>();
-        offlineJdbc.query(
-                "SELECT branch_id, branch_name FROM tbl_organization",
-                rs -> {
-                    branchNameMap.put(rs.getLong("branch_id"), rs.getString("branch_name"));
-                });
+        Map<Long, String> branchNameMap = loadBranchNames();
+        Map<String, String> supervisorNameMap = loadSupervisorNames();
 
-        // 2. Lookup Supervisor Names from tbl_device_data
-        Map<String, String> supervisorNameMap = new HashMap<>();
-        offlineJdbc.query(
-                "SELECT TRIM(emp_code) AS emp_code, emp_name FROM tbl_device_data WHERE UPPER(application) = 'BRO-WEIGHMENT'",
-                rs -> {
-                    String code = rs.getString("emp_code");
-                    if (code != null) {
-                        supervisorNameMap.putIfAbsent(code, rs.getString("emp_name"));
-                    }
-                });
+        List<OfflineBirdsLiftingOrder> retailContent = content.stream()
+                .filter(o -> "RETAIL".equalsIgnoreCase(o.getSource()))
+                .toList();
 
-        // 3. Lookup Retail Headers & Details
-        Set<Long> tempIds = content.stream()
+        Set<Long> tempIds = retailContent.stream()
                 .map(OfflineBirdsLiftingOrder::getTempId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
 
-        Set<String> branchCodes = content.stream()
+        Set<String> branchCodes = retailContent.stream()
                 .map(OfflineBirdsLiftingOrder::getBranchCode)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -130,7 +123,6 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
                 .sorted(Comparator.comparing(OfflineRetailOrderDtl::getLineId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .collect(Collectors.groupingBy(OfflineRetailOrderDtl::getHeaderId));
 
-        // 4. Lookup External Customer Names from tbl_cust_parties
         Set<String> customerCodes = detailsByHeaderId.values().stream()
                 .flatMap(List::stream)
                 .map(OfflineRetailOrderDtl::getCustomerCode)
@@ -140,24 +132,25 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
 
         Map<String, String> externalCustomerNameMap = resolveCustomerNames(customerCodes);
 
-        // 5. Build Flat Response List
         Set<Long> usedHeaderIds = new HashSet<>();
         List<NewScheduleItemDTO> items = new ArrayList<>();
 
         for (OfflineBirdsLiftingOrder order : content) {
-            List<MatchedHeaderDetails> matchedGroups = findMatchingRetailDetails(
-                    order, retailHeaders, detailsByHeaderId, usedHeaderIds);
+            if ("RETAIL".equalsIgnoreCase(order.getSource())) {
+                List<MatchedHeaderDetails> matchedGroups = findMatchingRetailDetails(
+                        order, retailHeaders, detailsByHeaderId, usedHeaderIds);
 
-            if (!matchedGroups.isEmpty()) {
-                for (MatchedHeaderDetails group : matchedGroups) {
-                    for (OfflineRetailOrderDtl dtl : group.details()) {
-                        items.add(mapRetailDetailToDTO(
-                                order, group.header(), dtl, branchNameMap, supervisorNameMap, externalCustomerNameMap));
+                if (!matchedGroups.isEmpty()) {
+                    for (MatchedHeaderDetails group : matchedGroups) {
+                        for (OfflineRetailOrderDtl dtl : group.details()) {
+                            items.add(mapRetailDetailToDTO(
+                                    order, group.header(), dtl, branchNameMap, supervisorNameMap, externalCustomerNameMap));
+                        }
                     }
+                    continue;
                 }
-            } else {
-                items.add(mapOrderToDTO(order, branchNameMap, supervisorNameMap));
             }
+            items.add(mapOrderToDTO(order, branchNameMap, supervisorNameMap));
         }
 
         NewPaginationDTO pagination = new NewPaginationDTO();
@@ -170,6 +163,134 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
         response.setPagination(pagination);
 
         return response;
+    }
+
+    @Override
+    @Transactional(value = "offlineTransactionManager", readOnly = true)
+    public AdminScheduleDetailResponseDTO getScheduleDetail(String scheduleNo) {
+        if (!StringUtils.hasText(scheduleNo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "scheduleNo is required");
+        }
+
+        String trimmed = scheduleNo.trim();
+        List<OfflineBirdsLiftingOrder> orders = repository.findAll((root, query, cb) -> {
+            List<Predicate> orPreds = new ArrayList<>();
+            orPreds.add(cb.equal(cb.trim(root.get("erpIndentId")), trimmed));
+            orPreds.add(cb.equal(cb.trim(root.get("offIndentId")), trimmed));
+            try {
+                orPreds.add(cb.equal(root.get("mobileOrderNo"), Long.parseLong(trimmed)));
+            } catch (NumberFormatException ignored) {
+            }
+            return cb.or(orPreds.toArray(new Predicate[0]));
+        });
+
+        if (orders.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Schedule not found: " + scheduleNo);
+        }
+
+        OfflineBirdsLiftingOrder order = orders.get(0);
+        Map<Long, String> branchNameMap = loadBranchNames();
+        Map<String, String> supervisorNameMap = loadSupervisorNames();
+
+        Long bId = order.getBranchId();
+        String branchName = bId != null ? branchNameMap.getOrDefault(bId, order.getBranchCode()) : order.getBranchCode();
+
+        String empCode = order.getMobileUserEmpId() != null ? order.getMobileUserEmpId().trim() : null;
+        String supervisorName = empCode != null ? supervisorNameMap.getOrDefault(empCode, empCode) : null;
+
+        Set<Long> tempIds = ("RETAIL".equalsIgnoreCase(order.getSource()) && order.getTempId() != null)
+                ? Set.of(order.getTempId()) : Collections.emptySet();
+        Set<String> branchCodes = ("RETAIL".equalsIgnoreCase(order.getSource()) && order.getBranchCode() != null)
+                ? Set.of(order.getBranchCode()) : Collections.emptySet();
+        List<OfflineRetailOrderHdr> retailHeaders = fetchRetailHeaders(tempIds, branchCodes);
+
+        Set<Long> headerIds = retailHeaders.stream()
+                .map(OfflineRetailOrderHdr::getHeaderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, List<OfflineRetailOrderDtl>> detailsByHeaderId = headerIds.isEmpty()
+                ? Collections.emptyMap()
+                : findByFieldIn(OfflineRetailOrderDtl.class, "headerId", headerIds).stream()
+                .sorted(Comparator.comparing(OfflineRetailOrderDtl::getLineId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.groupingBy(OfflineRetailOrderDtl::getHeaderId));
+
+        List<MatchedHeaderDetails> matchedGroups = findMatchingRetailDetails(
+                order, retailHeaders, detailsByHeaderId, new HashSet<>());
+
+        List<OfflineRetailOrderDtl> matchedDetails = matchedGroups.stream()
+                .flatMap(g -> g.details().stream())
+                .collect(Collectors.toList());
+
+        Set<String> customerCodes = matchedDetails.stream()
+                .map(OfflineRetailOrderDtl::getCustomerCode)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .collect(Collectors.toSet());
+
+        Map<String, String> customerNameMap = resolveCustomerNames(customerCodes);
+
+        List<AdminScheduleDetailResponseDTO.RetailDeliveryOrderDTO> deliveryOrders = matchedDetails.stream()
+                .map(dtl -> {
+                    String custCode = dtl.getCustomerCode() != null ? dtl.getCustomerCode().trim() : null;
+                    return AdminScheduleDetailResponseDTO.RetailDeliveryOrderDTO.builder()
+                            .lineId(dtl.getLineId())
+                            .customerCode(custCode)
+                            .customerName(custCode != null ? customerNameMap.getOrDefault(custCode, custCode) : null)
+                            .quantity(dtl.getQuantity() != null ? dtl.getQuantity().doubleValue() : null)
+                            .weight(dtl.getWeight() != null ? dtl.getWeight().doubleValue() : null)
+                            .deliveryStatus(dtl.getDelvStatus() != null ? dtl.getDelvStatus() : order.getDeliveryStatus())
+                            .build();
+                })
+                .collect(Collectors.toList());
+
+        return AdminScheduleDetailResponseDTO.builder()
+                .scheduleNo(resolveScheduleNo(order))
+                .branchId(bId)
+                .branchCode(order.getBranchCode())
+                .branchName(branchName)
+                .supervisorId(empCode)
+                .supervisorName(supervisorName)
+                .traderId("RETAIL".equalsIgnoreCase(order.getSource()) ? null : order.getCustomerCode())
+                .traderName("RETAIL".equalsIgnoreCase(order.getSource()) ? null : order.getCusName())
+                .depot(order.getCusLocation())
+                .vehicleNo(order.getVehicleNo())
+                .pickupDate(order.getOrderRequestDate() != null ? order.getOrderRequestDate().format(DATE_TIME_FORMATTER) : null)
+                .liftingStatus(order.getLiftingStatus())
+                .deliveryStatus(order.getDeliveryStatus())
+                .breed(order.getBreed())
+                .saleType(order.getOrderType())
+                .scaleType(order.getWeighmentType())
+                .source(order.getSource())
+                .plannedQuantity(order.getNoOfKgs() != null ? order.getNoOfKgs().doubleValue() : null)
+                .farmerCode(order.getFarmerCode())
+                .farmerName(order.getFarmerName())
+                .startedAt(order.getStartedDate() != null ? order.getStartedDate().format(DATE_TIME_FORMATTER) : null)
+                .deliveryOrders(deliveryOrders)
+                .build();
+    }
+
+    private Map<Long, String> loadBranchNames() {
+        Map<Long, String> branchNameMap = new HashMap<>();
+        offlineJdbc.query(
+                "SELECT branch_id, branch_name FROM tbl_organization",
+                rs -> {
+                    branchNameMap.put(rs.getLong("branch_id"), rs.getString("branch_name"));
+                });
+        return branchNameMap;
+    }
+
+    private Map<String, String> loadSupervisorNames() {
+        Map<String, String> supervisorNameMap = new HashMap<>();
+        offlineJdbc.query(
+                "SELECT TRIM(emp_code) AS emp_code, emp_name FROM tbl_device_data WHERE UPPER(application) = 'BRO-WEIGHMENT'",
+                rs -> {
+                    String code = rs.getString("emp_code");
+                    if (code != null) {
+                        supervisorNameMap.putIfAbsent(code, rs.getString("emp_name"));
+                    }
+                });
+        return supervisorNameMap;
     }
 
     private record MatchedHeaderDetails(OfflineRetailOrderHdr header, List<OfflineRetailOrderDtl> details) {
@@ -202,7 +323,6 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
 
         List<MatchedHeaderDetails> matches = new ArrayList<>();
 
-        // 1. Direct match for offline-created schedules (req_header_id == temp_id)
         if (order.getTempId() != null) {
             for (OfflineRetailOrderHdr hdr : headers) {
                 if (hdr.getHeaderId() == null || usedHeaderIds.contains(hdr.getHeaderId())) {
@@ -221,7 +341,6 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
             }
         }
 
-        // 2. Fallback match for Oracle-synced orders (branchCode + vehicleNo + date + weight)
         if (order.getBranchCode() == null || order.getVehicleNo() == null || order.getOrderRequestDate() == null) {
             return Collections.emptyList();
         }
@@ -332,16 +451,21 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
         Long bId = order.getBranchId();
         dto.setBranchName(bId != null ? branchNameMap.getOrDefault(bId, order.getBranchCode()) : order.getBranchCode());
 
-        dto.setCustomerNameInternal(order.getCusName());
-        dto.setCustomerNameExternal(null);
+        boolean isRetail = "RETAIL".equalsIgnoreCase(order.getSource());
+        if (isRetail) {
+            dto.setCustomerNameInternal(order.getCusName());
+            dto.setDeliveryStatus(order.getDeliveryStatus());
+        } else {
+            dto.setTraderCode(order.getCustomerCode());
+            dto.setTraderName(order.getCusName());
+        }
 
-        dto.setQuantity(null);
-        dto.setWeight(null);
+        dto.setQuantity(order.getNoOfBirds() != null ? order.getNoOfBirds().doubleValue() : null);
+        dto.setWeight(order.getNoOfKgs() != null ? order.getNoOfKgs().doubleValue() : null);
 
         dto.setVehicleNo(order.getVehicleNo());
         dto.setDate(order.getOrderRequestDate() != null ? order.getOrderRequestDate().format(DATE_TIME_FORMATTER) : null);
         dto.setLiftingStatus(order.getLiftingStatus());
-        dto.setDeliveryStatus(order.getDeliveryStatus());
         dto.setBreed(order.getBreed());
 
         String empCode = order.getMobileUserEmpId() != null ? order.getMobileUserEmpId().trim() : null;
@@ -368,10 +492,18 @@ public class OfflineNewScheduleServiceImpl implements NewScheduleService {
             String vehicleId,
             String pickupDate,
             String status,
-            String search) {
+            String search,
+            String source) {
 
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            String normalizedSource = StringUtils.hasText(source) ? source.trim().toUpperCase() : "RETAIL";
+            if ("RETAIL".equals(normalizedSource)) {
+                predicates.add(cb.equal(cb.upper(cb.coalesce(root.get("source"), "")), "RETAIL"));
+            } else if ("WHOLESALE".equals(normalizedSource)) {
+                predicates.add(cb.notEqual(cb.upper(cb.coalesce(root.get("source"), "")), "RETAIL"));
+            }
 
             if (branchId != null) {
                 predicates.add(cb.equal(root.get("branchId"), branchId));

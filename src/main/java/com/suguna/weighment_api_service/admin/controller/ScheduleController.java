@@ -1,5 +1,6 @@
 package com.suguna.weighment_api_service.admin.controller;
 
+import com.suguna.weighment_api_service.admin.dtos.responses.AdminScheduleDetailResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.NewScheduleListResponseDTO;
 import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
@@ -39,7 +40,8 @@ public class ScheduleController {
             @RequestParam(required = false) String depot,
             @RequestParam(required = false) String vehicleId,
             @RequestParam(required = false) String pickupDate,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "RETAIL") String source) {
 
         NewScheduleService activeService = "OFFLINE".equalsIgnoreCase(dbMode)
                 ? offlineNewScheduleService
@@ -57,6 +59,21 @@ public class ScheduleController {
                         depot,
                         vehicleId,
                         pickupDate,
-                        status));
+                        status,
+                        source));
+    }
+
+    @GetMapping("/{scheduleNo}")
+    public ResponseEntity<ApiResponse<AdminScheduleDetailResponseDTO>> getScheduleDetail(
+            @RequestHeader(value = "X-DB-Mode", required = false) String dbMode,
+            @PathVariable String scheduleNo) {
+
+        NewScheduleService activeService = "OFFLINE".equalsIgnoreCase(dbMode)
+                ? offlineNewScheduleService
+                : onlineNewScheduleService;
+
+        return Response.success(
+                "Schedule details fetched successfully",
+                activeService.getScheduleDetail(scheduleNo));
     }
 }

@@ -13,6 +13,7 @@ import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.services.DailyReportService;
 import com.suguna.weighment_api_service.admin.utils.CommonPdfPageEvent;
 import com.suguna.weighment_api_service.admin.utils.PdfTableUtil;
+import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.*;
 import com.suguna.weighment_api_service.offline.repository.OfflineDailyReportRepository;
 import com.suguna.weighment_api_service.offline.specifications.OfflineDailyReportSpecification;
@@ -49,6 +50,7 @@ import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service("offlineDailyReportService")
+@ConditionalOnOfflineEnabled
 @RequiredArgsConstructor
 public class OfflineDailyReportServiceImpl implements DailyReportService {
 
