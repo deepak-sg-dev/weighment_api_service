@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Objects;
 
 @Slf4j
-@Service
+@Service("onlineFarmerReportService")
 @RequiredArgsConstructor
 public class FarmerReportServiceImpl implements FarmerReportService {
 

@@ -21,21 +21,6 @@ import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Root;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
-
 import java.awt.Color;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -47,9 +32,22 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @Slf4j
-@Service
+@Service("onlineDailyReportService")
 @RequiredArgsConstructor
 public class DailyReportServiceImpl implements DailyReportService {
 
@@ -76,16 +74,13 @@ public class DailyReportServiceImpl implements DailyReportService {
 
         long t0 = System.currentTimeMillis();
 
-        // 1. Fetch paginated weighments using indexed DC_DATE window
         Page<BirdsWeighmentEntity_1> weighmentPage = dailyReportRepository.findAll(
                 DailyReportSpecification.withFilters(filter, effectiveFrom, effectiveTo),
                 pageable
         );
 
-        long t1 = System.currentTimeMillis();
-        log.info("DailyReport Step 1 (page weighments={}) took {} ms", weighmentPage.getNumberOfElements(), (t1 - t0));
-
-        List<DailyReportResponse> items = assembleDailyReportRows(weighmentPage.getContent(), t0);
+        List<DailyReportResponse> items = assembleDailyReportRows(
+                weighmentPage.getContent(), effectiveFrom, effectiveTo, t0);
 
         PaginationDTO pagination = new PaginationDTO();
         pagination.setPage(currentPage);
@@ -107,24 +102,23 @@ public class DailyReportServiceImpl implements DailyReportService {
 
         long t0 = System.currentTimeMillis();
 
-        // 1. Fetch all matching weighments for export
         List<BirdsWeighmentEntity_1> weighments = dailyReportRepository.findAll(
                 DailyReportSpecification.withFilters(filter, effectiveFrom, effectiveTo),
                 Sort.by(Sort.Order.asc("dcDate"), Sort.Order.asc("refId"))
         );
 
-        long t1 = System.currentTimeMillis();
-        log.info("DailyReport Export Step 1 (weighments={}) took {} ms", weighments.size(), (t1 - t0));
-
-        return assembleDailyReportRows(weighments, t0);
+        return assembleDailyReportRows(weighments, effectiveFrom, effectiveTo, t0);
     }
 
-    private List<DailyReportResponse> assembleDailyReportRows(List<BirdsWeighmentEntity_1> weighments, long startTimeMs) {
+    private List<DailyReportResponse> assembleDailyReportRows(
+            List<BirdsWeighmentEntity_1> weighments,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            long startTimeMs) {
         if (weighments == null || weighments.isEmpty()) {
             return Collections.emptyList();
         }
 
-        // 2. Fetch matching RETAIL lifting orders by SCHEDULE_NO -> ERPINDENTID
         Set<String> scheduleNos = weighments.stream()
                 .map(BirdsWeighmentEntity_1::getScheduleNo)
                 .filter(StringUtils::hasText)
@@ -148,7 +142,6 @@ public class DailyReportServiceImpl implements DailyReportService {
             return Collections.emptyList();
         }
 
-        // 3. Supervisor lookup map (only for rows missing WM_SUPERVISOR_NAME)
         Set<String> empCodes = retailWeighments.stream()
                 .filter(wm -> !StringUtils.hasText(wm.getWmSupervisorName()))
                 .map(BirdsWeighmentEntity_1::getWmSupervisorCode)
@@ -162,14 +155,10 @@ public class DailyReportServiceImpl implements DailyReportService {
                         (a, b) -> a
                 ));
 
-        // 4. Indexed Retail Orders lookup (starts from SUG_MAI_RETAIL_ORDER_HDR -> indexed HEADER_ID)
-        long tRetailStart = System.currentTimeMillis();
         Set<String> matchedIndentIds = retailOrderByIndent.keySet();
-        Map<String, List<RetailOrderDtlEntity_1>> retailOrderDtlsByIndent = loadRetailOrdersByIndent(matchedIndentIds);
-        log.info("DailyReport Step 4 (retailOrders indents={}) took {} ms",
-                retailOrderDtlsByIndent.size(), (System.currentTimeMillis() - tRetailStart));
+        Map<String, List<RetailOrderDtlEntity_1>> retailOrderDtlsByIndent =
+                loadRetailOrdersByIndent(matchedIndentIds, effectiveFrom, effectiveTo);
 
-        // 5. Collect distinct customer account numbers
         Set<String> accountNumbers = new HashSet<>();
         for (BirdsWeighmentEntity_1 wm : retailWeighments) {
             BirdsLiftingOrderEntity_1 blo = retailOrderByIndent.get(wm.getScheduleNo().trim());
@@ -186,7 +175,6 @@ public class DailyReportServiceImpl implements DailyReportService {
             }
         }
 
-        // 6. Customer account -> Party Name lookup map
         List<CustomerAccountEntity_1> accounts = findByFieldIn(CustomerAccountEntity_1.class, "accountNumber", accountNumbers);
 
         Map<String, CustomerAccountEntity_1> accountByNumber = accounts.stream()
@@ -200,7 +188,6 @@ public class DailyReportServiceImpl implements DailyReportService {
         Map<Long, String> partyNameMap = findByFieldIn(HzPartyEntity_1.class, "partyId", partyIds).stream()
                 .collect(Collectors.toMap(HzPartyEntity_1::getPartyId, HzPartyEntity_1::getPartyName, (a, b) -> a));
 
-        // 7. Assemble final DailyReportResponse rows (21 columns)
         List<DailyReportResponse> responseList = new ArrayList<>();
         for (BirdsWeighmentEntity_1 wm : retailWeighments) {
             String schCode = wm.getScheduleNo().trim();
@@ -286,15 +273,15 @@ public class DailyReportServiceImpl implements DailyReportService {
         log.info("DailyReport total assembly time: {} ms (rows={})", (System.currentTimeMillis() - startTimeMs), responseList.size());
         return responseList;
     }
-
     @Override
     public ByteArrayInputStream exportDailyReportToExcel(
             List<DailyReportResponse> list,
             DailyReportFilterRequest filter) {
 
-        try (Workbook workbook = new XSSFWorkbook();
+        try (SXSSFWorkbook workbook = new SXSSFWorkbook(100);
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 
+            workbook.setCompressTempFiles(true);
             Sheet sheet = workbook.createSheet("Daily Procurement Report");
             int rowIdx = 0;
 
@@ -304,7 +291,6 @@ public class DailyReportServiceImpl implements DailyReportService {
             CellStyle boldStyle = workbook.createCellStyle();
             boldStyle.setFont(boldFont);
 
-            // Title Row
             Row titleRow = sheet.createRow(rowIdx++);
             org.apache.poi.ss.usermodel.Cell titleCell = titleRow.createCell(0);
             titleCell.setCellValue("DAILY PROCUREMENT REPORT");
@@ -319,7 +305,6 @@ public class DailyReportServiceImpl implements DailyReportService {
 
             rowIdx++;
 
-            // Summary Calculations
             BigDecimal totalWeight = list.stream()
                     .map(DailyReportResponse::getWeightOfBirds)
                     .filter(Objects::nonNull)
@@ -357,7 +342,6 @@ public class DailyReportServiceImpl implements DailyReportService {
 
             rowIdx++;
 
-            // Table Headers (21 Columns)
             String[] headers = {
                     "Sch Code", "Farmer Name", "Farm Code", "Customer Name", "Customer Code",
                     "Supervisor Code", "Supervisor Name", "DC Number",
@@ -373,7 +357,6 @@ public class DailyReportServiceImpl implements DailyReportService {
                 cell.setCellStyle(boldStyle);
             }
 
-            // Data Rows
             for (DailyReportResponse d : list) {
                 Row row = sheet.createRow(rowIdx++);
                 row.createCell(0).setCellValue(d.getSchCode() != null ? d.getSchCode() : "");
@@ -399,7 +382,6 @@ public class DailyReportServiceImpl implements DailyReportService {
                 row.createCell(20).setCellValue(d.getDeliveryEndTime() != null ? d.getDeliveryEndTime() : "");
             }
 
-            // Totals Row
             Row totalRow = sheet.createRow(rowIdx);
             org.apache.poi.ss.usermodel.Cell totalLbl = totalRow.createCell(11);
             totalLbl.setCellValue("TOTAL");
@@ -421,11 +403,19 @@ public class DailyReportServiceImpl implements DailyReportService {
             feedCell.setCellValue(totalFeedStock.doubleValue());
             feedCell.setCellStyle(boldStyle);
 
-            for (int i = 0; i < headers.length; i++) {
-                sheet.autoSizeColumn(i);
+            int[] colWidths = {
+                    14, 24, 14, 28, 16,
+                    16, 24, 14,
+                    15, 14, 14, 16,
+                    16, 12, 14, 12,
+                    16, 14, 15, 22, 22
+            };
+            for (int i = 0; i < colWidths.length; i++) {
+                sheet.setColumnWidth(i, colWidths[i] * 256);
             }
 
             workbook.write(out);
+            workbook.dispose();
             return new ByteArrayInputStream(out.toByteArray());
 
         } catch (IOException e) {
@@ -484,7 +474,6 @@ public class DailyReportServiceImpl implements DailyReportService {
                     1.6f, 1.5f, 1.9f, 2.4f, 2.4f
             });
 
-            // Table Headers (21 Columns)
             table.addCell(PdfTableUtil.headerCellLeft("Sch Code"));
             table.addCell(PdfTableUtil.headerCellLeft("Farmer Name"));
             table.addCell(PdfTableUtil.headerCellLeft("Farm Code"));
@@ -507,7 +496,6 @@ public class DailyReportServiceImpl implements DailyReportService {
             table.addCell(PdfTableUtil.headerCellLeft("Delv Start"));
             table.addCell(PdfTableUtil.headerCellLeft("Delv End"));
 
-            // Data Rows
             int index = 0;
             for (DailyReportResponse d : list) {
                 Color bg = (index % 2 == 0) ? new Color(245, 245, 245) : Color.WHITE;
@@ -537,7 +525,6 @@ public class DailyReportServiceImpl implements DailyReportService {
                 index++;
             }
 
-            // Totals Row (21 Columns: 12 + 1 + 1 + 1 + 1 + 1 + 4 = 21)
             Color totalBg = new Color(220, 230, 241);
 
             PdfPCell totalLabel = PdfTableUtil.dataCellBold("TOTAL", totalBg, Element.ALIGN_RIGHT);
@@ -585,15 +572,22 @@ public class DailyReportServiceImpl implements DailyReportService {
         return results;
     }
 
-    private Map<String, List<RetailOrderDtlEntity_1>> loadRetailOrdersByIndent(Set<String> erpIndentIds) {
+    private Map<String, List<RetailOrderDtlEntity_1>> loadRetailOrdersByIndent(
+            Set<String> erpIndentIds, LocalDate effectiveFrom, LocalDate effectiveTo) {
         if (erpIndentIds == null || erpIndentIds.isEmpty()) {
             return Collections.emptyMap();
         }
 
-        // 1. Start from the small SUG_MAI_RETAIL_ORDER_HDR table (avoids scanning OE_ORDER_LINES_ALL.ATTRIBUTE2)
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<RetailOrderHdrEntity_1> hdrQuery = cb.createQuery(RetailOrderHdrEntity_1.class);
-        hdrQuery.select(hdrQuery.from(RetailOrderHdrEntity_1.class));
+        Root<RetailOrderHdrEntity_1> hdrRoot = hdrQuery.from(RetailOrderHdrEntity_1.class);
+        hdrQuery.select(hdrRoot).where(
+                cb.between(
+                        hdrRoot.get("transDate"),
+                        effectiveFrom.minusDays(2).atStartOfDay(),
+                        effectiveTo.plusDays(2).atTime(23, 59, 59)
+                )
+        );
         List<RetailOrderHdrEntity_1> hdrs = entityManager.createQuery(hdrQuery).getResultList();
 
         if (hdrs.isEmpty()) {
@@ -613,7 +607,6 @@ public class DailyReportServiceImpl implements DailyReportService {
                         (a, b) -> a
                 ));
 
-        // 2. Lookup OE Headers by indexed SOURCE_DOCUMENT_ID
         List<OeOrderHeaderEntity_1> oeHeaders =
                 findByFieldIn(OeOrderHeaderEntity_1.class, "sourceDocumentId", reqHeaderIds);
         if (oeHeaders.isEmpty()) {
@@ -632,11 +625,9 @@ public class DailyReportServiceImpl implements DailyReportService {
             return Collections.emptyMap();
         }
 
-        // 3. Lookup OE Lines by INDEXED HEADER_ID (uses OE_ORDER_LINES_N1 instead of full table scan)
         List<OeOrderLineEntity_1> oeLines =
                 findByFieldIn(OeOrderLineEntity_1.class, "headerId", retailHdrIdByOeHdrId.keySet());
 
-        // 4. Filter in Java to ONLY the matched erpIndentIds from this report page
         Set<Long> matchedRetailHdrIds = new HashSet<>();
         List<OeOrderLineEntity_1> matchedLines = new ArrayList<>();
         for (OeOrderLineEntity_1 line : oeLines) {
@@ -653,7 +644,6 @@ public class DailyReportServiceImpl implements DailyReportService {
             return Collections.emptyMap();
         }
 
-        // 5. Fetch ONLY the Retail Order Details for those matched retail headers
         List<RetailOrderDtlEntity_1> dtls =
                 findByFieldIn(RetailOrderDtlEntity_1.class, "headerId", matchedRetailHdrIds);
 
