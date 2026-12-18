@@ -27,7 +27,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
@@ -60,6 +62,12 @@ public class DailyReportServiceImpl implements DailyReportService {
 
     @PersistenceContext
     private EntityManager entityManager;
+
+    private record RetailDtlInfo(
+            String customerCode,
+            LocalDateTime delvStartDt,
+            LocalDateTime delvEndDt
+    ) {}
 
     @Override
     @Transactional(readOnly = true)
@@ -109,12 +117,12 @@ public class DailyReportServiceImpl implements DailyReportService {
 
         return assembleDailyReportRows(weighments, effectiveFrom, effectiveTo, t0);
     }
-
     private List<DailyReportResponse> assembleDailyReportRows(
             List<BirdsWeighmentEntity_1> weighments,
             LocalDate effectiveFrom,
             LocalDate effectiveTo,
             long startTimeMs) {
+        long t1 = System.currentTimeMillis();
         if (weighments == null || weighments.isEmpty()) {
             return Collections.emptyList();
         }
@@ -134,6 +142,8 @@ public class DailyReportServiceImpl implements DailyReportService {
                                 (a, b) -> a
                         ));
 
+        long t2 = System.currentTimeMillis();
+
         List<BirdsWeighmentEntity_1> retailWeighments = weighments.stream()
                 .filter(wm -> wm.getScheduleNo() != null && retailOrderByIndent.containsKey(wm.getScheduleNo().trim()))
                 .toList();
@@ -149,6 +159,7 @@ public class DailyReportServiceImpl implements DailyReportService {
                 .collect(Collectors.toSet());
 
         Map<String, String> supervisorMap = findByFieldIn(DeviceDataEntity_1.class, "empCode", empCodes).stream()
+                .filter(d -> d.getEmpCode() != null && d.getEmpName() != null)
                 .collect(Collectors.toMap(
                         DeviceDataEntity_1::getEmpCode,
                         DeviceDataEntity_1::getEmpName,
@@ -156,8 +167,10 @@ public class DailyReportServiceImpl implements DailyReportService {
                 ));
 
         Set<String> matchedIndentIds = retailOrderByIndent.keySet();
-        Map<String, List<RetailOrderDtlEntity_1>> retailOrderDtlsByIndent =
+        Map<String, List<RetailDtlInfo>> retailOrderDtlsByIndent =
                 loadRetailOrdersByIndent(matchedIndentIds, effectiveFrom, effectiveTo);
+
+        long t3 = System.currentTimeMillis();
 
         Set<String> accountNumbers = new HashSet<>();
         for (BirdsWeighmentEntity_1 wm : retailWeighments) {
@@ -165,11 +178,11 @@ public class DailyReportServiceImpl implements DailyReportService {
             if (blo != null && blo.getCustomerCode() != null) {
                 accountNumbers.add(String.valueOf(blo.getCustomerCode()));
             }
-            List<RetailOrderDtlEntity_1> dtls = retailOrderDtlsByIndent.get(wm.getScheduleNo().trim());
+            List<RetailDtlInfo> dtls = retailOrderDtlsByIndent.get(wm.getScheduleNo().trim());
             if (dtls != null) {
-                for (RetailOrderDtlEntity_1 d : dtls) {
-                    if (StringUtils.hasText(d.getCustomerCode())) {
-                        accountNumbers.add(d.getCustomerCode().trim());
+                for (RetailDtlInfo d : dtls) {
+                    if (StringUtils.hasText(d.customerCode())) {
+                        accountNumbers.add(d.customerCode().trim());
                     }
                 }
             }
@@ -178,6 +191,7 @@ public class DailyReportServiceImpl implements DailyReportService {
         List<CustomerAccountEntity_1> accounts = findByFieldIn(CustomerAccountEntity_1.class, "accountNumber", accountNumbers);
 
         Map<String, CustomerAccountEntity_1> accountByNumber = accounts.stream()
+                .filter(a -> a.getAccountNumber() != null)
                 .collect(Collectors.toMap(CustomerAccountEntity_1::getAccountNumber, Function.identity(), (a, b) -> a));
 
         Set<Long> partyIds = accounts.stream()
@@ -186,7 +200,10 @@ public class DailyReportServiceImpl implements DailyReportService {
                 .collect(Collectors.toSet());
 
         Map<Long, String> partyNameMap = findByFieldIn(HzPartyEntity_1.class, "partyId", partyIds).stream()
+                .filter(p -> p.getPartyId() != null && p.getPartyName() != null)
                 .collect(Collectors.toMap(HzPartyEntity_1::getPartyId, HzPartyEntity_1::getPartyName, (a, b) -> a));
+
+        long t4 = System.currentTimeMillis();
 
         List<DailyReportResponse> responseList = new ArrayList<>();
         for (BirdsWeighmentEntity_1 wm : retailWeighments) {
@@ -205,7 +222,7 @@ public class DailyReportServiceImpl implements DailyReportService {
             String wmStartStr = wm.getWmStartTime() != null ? wm.getWmStartTime().format(TIME_FMT) : null;
             String wmEndStr = wm.getWmEndTime() != null ? wm.getWmEndTime().format(TIME_FMT) : null;
 
-            List<RetailOrderDtlEntity_1> dtls = retailOrderDtlsByIndent.get(schCode);
+            List<RetailDtlInfo> dtls = retailOrderDtlsByIndent.get(schCode);
             if (dtls == null || dtls.isEmpty()) {
                 CustomerAccountEntity_1 acct = defaultCustCode != null ? accountByNumber.get(defaultCustCode) : null;
                 String custName = (acct != null && partyNameMap.get(acct.getPartyId()) != null)
@@ -236,8 +253,8 @@ public class DailyReportServiceImpl implements DailyReportService {
                         .deliveryEndTime(null)
                         .build());
             } else {
-                for (RetailOrderDtlEntity_1 d : dtls) {
-                    String effCustCode = StringUtils.hasText(d.getCustomerCode()) ? d.getCustomerCode().trim() : defaultCustCode;
+                for (RetailDtlInfo d : dtls) {
+                    String effCustCode = StringUtils.hasText(d.customerCode()) ? d.customerCode().trim() : defaultCustCode;
                     CustomerAccountEntity_1 acct = effCustCode != null ? accountByNumber.get(effCustCode) : null;
                     String custName = (acct != null && partyNameMap.get(acct.getPartyId()) != null)
                             ? partyNameMap.get(acct.getPartyId())
@@ -263,14 +280,20 @@ public class DailyReportServiceImpl implements DailyReportService {
                             .feedStockBag(wm.getFeedStockBags())
                             .branchCode(wm.getBranchCode())
                             .schDate(dcDateStr)
-                            .deliveryStartTime(d.getDelvStartDt() != null ? d.getDelvStartDt().format(DATE_TIME_SEC_FMT) : null)
-                            .deliveryEndTime(d.getDelvEndDt() != null ? d.getDelvEndDt().format(DATE_TIME_SEC_FMT) : null)
+                            .deliveryStartTime(d.delvStartDt() != null ? d.delvStartDt().format(DATE_TIME_SEC_FMT) : null)
+                            .deliveryEndTime(d.delvEndDt() != null ? d.delvEndDt().format(DATE_TIME_SEC_FMT) : null)
                             .build());
                 }
             }
         }
 
-        log.info("DailyReport total assembly time: {} ms (rows={})", (System.currentTimeMillis() - startTimeMs), responseList.size());
+        log.info("DailyReport timings -> total={}ms (weighments={}ms, BLO={}ms, RetailDtls={}ms, CustParty={}ms, rows={})",
+                (System.currentTimeMillis() - startTimeMs),
+                (t1 - startTimeMs),
+                (t2 - t1),
+                (t3 - t2),
+                (t4 - t3),
+                responseList.size());
         return responseList;
     }
     @Override
@@ -552,7 +575,7 @@ public class DailyReportServiceImpl implements DailyReportService {
         return new ByteArrayInputStream(out.toByteArray());
     }
 
-    // ==================== JPA CRITERIA LOOKUP HELPERS ====================
+    // ==================== JPA CRITERIA & NATIVE SQL LOOKUP HELPERS ====================
 
     private <T, K> List<T> findByFieldIn(Class<T> entityClass, String fieldName, Collection<K> keys) {
         if (keys == null || keys.isEmpty()) {
@@ -567,97 +590,63 @@ public class DailyReportServiceImpl implements DailyReportService {
             CriteriaQuery<T> cq = cb.createQuery(entityClass);
             Root<T> root = cq.from(entityClass);
             cq.select(root).where(root.get(fieldName).in(batch));
-            results.addAll(entityManager.createQuery(cq).getResultList());
+            results.addAll(entityManager.createQuery(cq)
+                    .setHint("org.hibernate.fetchSize", 500)
+                    .getResultList());
         }
         return results;
     }
 
-    private Map<String, List<RetailOrderDtlEntity_1>> loadRetailOrdersByIndent(
+    private Map<String, List<RetailDtlInfo>> loadRetailOrdersByIndent(
             Set<String> erpIndentIds, LocalDate effectiveFrom, LocalDate effectiveTo) {
         if (erpIndentIds == null || erpIndentIds.isEmpty()) {
             return Collections.emptyMap();
         }
 
-        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-        CriteriaQuery<RetailOrderHdrEntity_1> hdrQuery = cb.createQuery(RetailOrderHdrEntity_1.class);
-        Root<RetailOrderHdrEntity_1> hdrRoot = hdrQuery.from(RetailOrderHdrEntity_1.class);
-        hdrQuery.select(hdrRoot).where(
-                cb.between(
-                        hdrRoot.get("transDate"),
-                        effectiveFrom.minusDays(2).atStartOfDay(),
-                        effectiveTo.plusDays(2).atTime(23, 59, 59)
-                )
-        );
-        List<RetailOrderHdrEntity_1> hdrs = entityManager.createQuery(hdrQuery).getResultList();
+        List<String> indentList = new ArrayList<>(erpIndentIds);
+        Map<String, List<RetailDtlInfo>> result = new HashMap<>();
 
-        if (hdrs.isEmpty()) {
-            return Collections.emptyMap();
-        }
+        String sql = """
+                SELECT /*+ LEADING(hdr oh line dtl) USE_NL(oh line dtl) */
+                       TRIM(line.ATTRIBUTE2),
+                       dtl.CUSTOMER_CODE,
+                       dtl.DELV_START_DT,
+                       dtl.DELV_END_DT
+                FROM SUG_MAI_RETAIL_ORDER_HDR hdr
+                JOIN OE_ORDER_HEADERS_ALL oh
+                  ON oh.SOURCE_DOCUMENT_ID = hdr.REQ_HEADER_ID
+                 AND oh.ORDERED_DATE BETWEEN :startDt AND :endDt
+                JOIN OE_ORDER_LINES_ALL line
+                  ON line.HEADER_ID = oh.HEADER_ID
+                JOIN SUG_MAI_RETAIL_ORDER_DTL dtl
+                  ON dtl.HEADER_ID = hdr.HEADER_ID
+                WHERE hdr.TRANS_DATE BETWEEN :startDt AND :endDt
+                  AND line.ATTRIBUTE2 IN (:indentIds)
+                """;
 
-        Set<Long> reqHeaderIds = hdrs.stream()
-                .map(RetailOrderHdrEntity_1::getReqHeaderId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
+        for (int i = 0; i < indentList.size(); i += IN_LIMIT) {
+            List<String> batch = indentList.subList(i, Math.min(i + IN_LIMIT, indentList.size()));
 
-        Map<Long, Long> retailHdrIdByReqHdrId = hdrs.stream()
-                .filter(h -> h.getReqHeaderId() != null)
-                .collect(Collectors.toMap(
-                        RetailOrderHdrEntity_1::getReqHeaderId,
-                        RetailOrderHdrEntity_1::getHeaderId,
-                        (a, b) -> a
-                ));
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = entityManager.createNativeQuery(sql)
+                    .setParameter("startDt", Timestamp.valueOf(effectiveFrom.minusDays(2).atStartOfDay()))
+                    .setParameter("endDt", Timestamp.valueOf(effectiveTo.plusDays(2).atTime(23, 59, 59)))
+                    .setParameter("indentIds", batch)
+                    .getResultList();
 
-        List<OeOrderHeaderEntity_1> oeHeaders =
-                findByFieldIn(OeOrderHeaderEntity_1.class, "sourceDocumentId", reqHeaderIds);
-        if (oeHeaders.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Map<Long, Long> retailHdrIdByOeHdrId = new HashMap<>();
-        for (OeOrderHeaderEntity_1 oh : oeHeaders) {
-            Long retailHdrId = retailHdrIdByReqHdrId.get(oh.getSourceDocumentId());
-            if (retailHdrId != null) {
-                retailHdrIdByOeHdrId.put(oh.getHeaderId(), retailHdrId);
-            }
-        }
-
-        if (retailHdrIdByOeHdrId.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        List<OeOrderLineEntity_1> oeLines =
-                findByFieldIn(OeOrderLineEntity_1.class, "headerId", retailHdrIdByOeHdrId.keySet());
-
-        Set<Long> matchedRetailHdrIds = new HashSet<>();
-        List<OeOrderLineEntity_1> matchedLines = new ArrayList<>();
-        for (OeOrderLineEntity_1 line : oeLines) {
-            if (StringUtils.hasText(line.getAttribute2()) && erpIndentIds.contains(line.getAttribute2().trim())) {
-                Long retailHdrId = retailHdrIdByOeHdrId.get(line.getHeaderId());
-                if (retailHdrId != null) {
-                    matchedRetailHdrIds.add(retailHdrId);
-                    matchedLines.add(line);
+            for (Object[] row : rows) {
+                String indentId = row[0] != null ? row[0].toString().trim() : null;
+                if (indentId == null) {
+                    continue;
                 }
+                String custCode = row[1] != null ? row[1].toString() : null;
+                LocalDateTime delvStart = row[2] instanceof Timestamp ts ? ts.toLocalDateTime() : null;
+                LocalDateTime delvEnd = row[3] instanceof Timestamp ts ? ts.toLocalDateTime() : null;
+                result.computeIfAbsent(indentId, k -> new ArrayList<>())
+                        .add(new RetailDtlInfo(custCode, delvStart, delvEnd));
             }
         }
 
-        if (matchedRetailHdrIds.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        List<RetailOrderDtlEntity_1> dtls =
-                findByFieldIn(RetailOrderDtlEntity_1.class, "headerId", matchedRetailHdrIds);
-
-        Map<Long, List<RetailOrderDtlEntity_1>> dtlsByRetailHdrId = dtls.stream()
-                .collect(Collectors.groupingBy(RetailOrderDtlEntity_1::getHeaderId));
-
-        Map<String, List<RetailOrderDtlEntity_1>> result = new HashMap<>();
-        for (OeOrderLineEntity_1 line : matchedLines) {
-            Long retailHdrId = retailHdrIdByOeHdrId.get(line.getHeaderId());
-            List<RetailOrderDtlEntity_1> dtlList = dtlsByRetailHdrId.get(retailHdrId);
-            if (dtlList != null) {
-                result.computeIfAbsent(line.getAttribute2().trim(), k -> new ArrayList<>()).addAll(dtlList);
-            }
-        }
         return result;
     }
 

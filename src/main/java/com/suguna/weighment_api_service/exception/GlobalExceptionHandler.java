@@ -17,10 +17,11 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -150,7 +151,6 @@ public class GlobalExceptionHandler {
                 Map.of(),
                 request);
     }
-
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<CommonApiResponse<Void>> handleMethodNotSupported(
             HttpRequestMethodNotSupportedException ex, WebRequest request) {
@@ -203,7 +203,6 @@ public class GlobalExceptionHandler {
             log.debug("Client disconnect detail", ex);
         }
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
-
     }
 
     @ExceptionHandler(NullPointerException.class)
@@ -216,6 +215,27 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(
                 ErrorCode.INTERNAL_ERROR.getHttpStatus(),
                 ErrorCode.INTERNAL_ERROR.getErrorCode(),
+                message,
+                Map.of(),
+                request);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<CommonApiResponse<Void>> handleResponseStatus(
+            ResponseStatusException ex,
+            WebRequest request) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        String errorCode = switch (status) {
+            case BAD_REQUEST -> ErrorCode.BAD_REQUEST.getErrorCode();
+            case NOT_FOUND -> "NOT_FOUND";
+            case FORBIDDEN -> ErrorCode.FORBIDDEN.getErrorCode();
+            case UNAUTHORIZED -> "UNAUTHORIZED";
+            default -> status.name();
+        };
+        String message = ex.getReason() != null ? ex.getReason() : status.getReasonPhrase();
+        return buildErrorResponse(
+                status,
+                errorCode,
                 message,
                 Map.of(),
                 request);
@@ -298,5 +318,4 @@ public class GlobalExceptionHandler {
         }
         return description;
     }
-
 }
