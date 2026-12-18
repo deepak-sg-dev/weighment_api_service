@@ -122,7 +122,6 @@ public class NewScheduleServiceImpl implements NewScheduleService {
                 pageable);
 
         List<SugMaiBirdsLiftingOrder> content = schedules.getContent();
-
         // 1. Lookup Branch Names
         Set<Long> branchIds = content.stream()
                 .map(SugMaiBirdsLiftingOrder::getBranchid)
@@ -260,16 +259,22 @@ public class NewScheduleServiceImpl implements NewScheduleService {
 
         return response;
     }
-
     @Override
     public AdminScheduleDetailResponseDTO getScheduleDetail(String scheduleNo) {
         if (scheduleNo == null || scheduleNo.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "scheduleNo is required");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Schedule number cannot be blank");
         }
 
-        List<SugMaiBirdsLiftingOrder> orders = repository.findByErpindentid(scheduleNo.trim());
+        String trimmedScheduleNo = scheduleNo.trim();
+        if (!trimmedScheduleNo.matches("^[0-9]+(/[0-9]+(\\.[0-9]+)?)?$")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid schedule number format: " + trimmedScheduleNo);
+        }
+
+        List<SugMaiBirdsLiftingOrder> orders = repository.findByErpindentid(trimmedScheduleNo);
         if (orders.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Schedule not found: " + scheduleNo);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Schedule not found: " + trimmedScheduleNo);
         }
 
         SugMaiBirdsLiftingOrder order = orders.get(0);
@@ -360,7 +365,6 @@ public class NewScheduleServiceImpl implements NewScheduleService {
                 .deliveryOrders(deliveryOrders)
                 .build();
     }
-
     @SuppressWarnings("unchecked")
     private List<BirdsWeighmentEntity_1> fetchWeighmentsByNumericScheduleNos(List<Long> scheduleNos) {
         if (scheduleNos == null || scheduleNos.isEmpty()) {
@@ -483,7 +487,6 @@ public class NewScheduleServiceImpl implements NewScheduleService {
         }
         return Collections.emptyList();
     }
-
     private NewScheduleItemDTO mapRetailDetailToDTO(
             SugMaiBirdsLiftingOrder order,
             SugMaiRetailOrderDtl dtl,
@@ -594,3 +597,4 @@ public class NewScheduleServiceImpl implements NewScheduleService {
         return dto;
     }
 }
+

@@ -16,4 +16,8 @@ public class DeviceDetailResponseDTO {
     private Long supervisorId;
 
     private String status;
+
+    private String branchName;
+    private String supervisorName;
+
 }

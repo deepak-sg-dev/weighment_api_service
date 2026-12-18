@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service("onlineAdminMenuService")
 public class MenuServiceImpl implements MenuService {
@@ -27,13 +29,20 @@ public class MenuServiceImpl implements MenuService {
             String status,
             String menuType) {
 
-        List<MenuItemDTO> items = menuRepository
-                .findByApplicationOrderBySeqAsc(APP_NAME)
-                .stream()
+        List<Menu> allMenus = menuRepository.findByApplicationOrderBySeqAsc(APP_NAME);
+
+        Map<Long, String> menuNameById = allMenus.stream()
+                .collect(Collectors.toMap(
+                        Menu::getId,
+                        Menu::getMenuName,
+                        (existing, replacement) -> existing
+                ));
+
+        List<MenuItemDTO> items = allMenus.stream()
                 .filter(m -> search == null
                         || search.isBlank()
-                        || m.getMenuName().toLowerCase().contains(search.toLowerCase())
-                        || m.getMenuPath().toLowerCase().contains(search.toLowerCase()))
+                        || (m.getMenuName() != null && m.getMenuName().toLowerCase().contains(search.toLowerCase()))
+                        || (m.getMenuPath() != null && m.getMenuPath().toLowerCase().contains(search.toLowerCase())))
                 .filter(m -> status == null
                         || status.isBlank()
                         || "ALL".equalsIgnoreCase(status)
@@ -47,6 +56,11 @@ public class MenuServiceImpl implements MenuService {
                     dto.setId(m.getId());
                     dto.setName(m.getMenuName());
                     dto.setPath(m.getMenuPath());
+                    dto.setParentId(m.getParentId());
+                    dto.setParentMenuName(
+                            m.getParentId() != null ? menuNameById.get(m.getParentId()) : null
+                    );
+                    dto.setSeq(m.getSeq());
                     return dto;
                 })
                 .toList();
