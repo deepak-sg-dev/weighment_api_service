@@ -38,7 +38,7 @@ public class DeviceLoginSqlClient {
                 ON c.branch_id = d.organization_id
              WHERE d.application = ?
                AND d.USER_TYPE= 'EMPLOYEE'
-               AND d.androidid = ?
+               AND TRIM(d.androidid) = ?
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -50,6 +50,9 @@ public class DeviceLoginSqlClient {
     }
 
     public Optional<DeviceRegistration> findDeviceRegistration(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return Optional.empty();
+        }
         List<DeviceRegistration> rows = jdbcTemplate.query(
                 DEVICE_LOOKUP_SQL,
                 (rs, rowNum) -> {
@@ -72,7 +75,7 @@ public class DeviceLoginSqlClient {
                             .build();
                 },
                 erpProperties.getDeviceLoginApplicationCode(),
-                deviceId);
+                deviceId.trim());
         return rows.stream().findFirst();
     }
 
@@ -105,9 +108,14 @@ public class DeviceLoginSqlClient {
             sql.append(", d.device_info = ?");
             args.add(deviceInfo);
         }
-        sql.append(" WHERE d.application = ? AND d.androidid = ?");
+
+        sql.append(
+                " WHERE d.application = ? " +
+                        "AND d.USER_TYPE = 'EMPLOYEE' " +
+                        "AND TRIM(d.androidid) = ?"
+        );
         args.add(erpProperties.getDeviceLoginApplicationCode());
-        args.add(deviceId);
+        args.add(deviceId.trim());
         jdbcTemplate.update(sql.toString(), args.toArray());
     }
 

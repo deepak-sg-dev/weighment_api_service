@@ -12,7 +12,9 @@ import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcRespon
 import com.suguna.weighment_api_service.dto.weighment.schedule.UpdateScheduleVehicleRequest;
 import com.suguna.weighment_api_service.dto.weighment.schedule.UpdateScheduleVehicleResponse;
 import com.suguna.weighment_api_service.dto.weighment.schedule.VehiclePhotoUploadResponse;
+import com.suguna.weighment_api_service.breederculls.BreederCullsListFilter;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
+import com.suguna.weighment_api_service.service.BreederCullsScheduleService;
 import com.suguna.weighment_api_service.service.ScheduleDcDocumentService;
 import com.suguna.weighment_api_service.service.ScheduleOtpService;
 import com.suguna.weighment_api_service.service.ScheduleService;
@@ -42,6 +44,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class WeighmentScheduleController {
 
     private final ScheduleService scheduleService;
+    private final BreederCullsScheduleService breederCullsScheduleService;
     private final ScheduleDcDocumentService scheduleDcDocumentService;
     private final ScheduleOtpService scheduleOtpService;
     private final WeighmentVehiclePhotoService vehiclePhotoService;
@@ -49,11 +52,13 @@ public class WeighmentScheduleController {
 
     public WeighmentScheduleController(
             ScheduleService scheduleService,
+            BreederCullsScheduleService breederCullsScheduleService,
             ScheduleDcDocumentService scheduleDcDocumentService,
             ScheduleOtpService scheduleOtpService,
             WeighmentVehiclePhotoService vehiclePhotoService,
             ScheduleVehicleService scheduleVehicleService) {
         this.scheduleService = scheduleService;
+        this.breederCullsScheduleService = breederCullsScheduleService;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
         this.scheduleOtpService = scheduleOtpService;
         this.vehiclePhotoService = vehiclePhotoService;
@@ -65,7 +70,14 @@ public class WeighmentScheduleController {
             @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer lookbackDays,
-            @RequestParam(required = false) String scheduleIds) {
+            @RequestParam(required = false) String scheduleIds,
+            @RequestParam(required = false) String saleType,
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) String ordertype) {
+        if (BreederCullsListFilter.matches(saleType, source, ordertype)) {
+            return ResponseEntity.ok(
+                    breederCullsScheduleService.listSchedules(supervisor, status, lookbackDays, scheduleIds));
+        }
         return ResponseEntity.ok(
                 scheduleService.getAssignedSchedules(supervisor, status, lookbackDays, scheduleIds));
     }
