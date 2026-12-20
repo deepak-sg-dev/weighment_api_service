@@ -72,7 +72,8 @@ public class OracleErpProperties {
     private Long dcRegisteredOfficeLedgerId = 2025L;
 
     /**
-     * {@code SUG_MAI_BIRDS_WEIGHMENT.ITEM_ID} on lifting and delivery header rows (ERP live-bird item).
+     * {@code SUG_MAI_BIRDS_WEIGHMENT.ITEM_ID} for retail, wholesale, and broiler headers. Breeder culls
+     * use {@code sug_mai_birds_lifting_order.item_id} instead.
      */
     private Long weighmentItemId = 26001L;
 

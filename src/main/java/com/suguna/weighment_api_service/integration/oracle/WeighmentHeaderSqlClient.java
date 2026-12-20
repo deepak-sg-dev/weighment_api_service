@@ -5,6 +5,8 @@ import com.suguna.weighment_api_service.domain.DeliveryCompletedWeighmentHeader;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.util.InternalBranchCodeSupport;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
+import com.suguna.weighment_api_service.util.WeighmentItemIdSupport;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -183,7 +185,7 @@ public class WeighmentHeaderSqlClient {
                )
             """;
 
-    private static final String INSERT_HEADER_FROM_ORDER_SQL =
+    static final String INSERT_HEADER_FROM_ORDER_SQL =
             """
             INSERT INTO sug_mai_birds_weighment (
                 trans_id,
@@ -215,7 +217,11 @@ public class WeighmentHeaderSqlClient {
                    o.farmercode,
                    NVL(f.farm_name_village, o.farmername),
                    REGEXP_SUBSTR(TRIM(o.branchcode), '^[^:]+'),
-                   NVL(NULLIF(TRIM(o.ordertype), ''), 'BROILER'),
+                   CASE
+                     WHEN UPPER(TRIM(NVL(o.source, 'X'))) = 'BREEDER'
+                     THEN NULLIF(TRIM(o.bird_type), '')
+                     ELSE NVL(NULLIF(TRIM(o.ordertype), ''), 'BROILER')
+                   END,
                    ?,
                    NVL(o.no_of_birds, 0),
                    TO_CHAR(o.ordernumber),
@@ -267,6 +273,18 @@ public class WeighmentHeaderSqlClient {
                    w.latitude = NVL(w.latitude, NULLIF(hz.retailer_latitude, 0)),
                    w.longitude = NVL(w.longitude, NULLIF(hz.retailer_longitude, 0)),
                    w.updated_date = SYSDATE
+            """;
+
+    static final String FIND_ORDER_ITEM_SQL =
+            """
+            SELECT o.source,
+                   o.bird_type,
+                   o.item_id
+              FROM sug_mai_birds_lifting_order o
+             WHERE """
+            + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_EQ
+            + """
+               AND ROWNUM = 1
             """;
 
     private static final String UPDATE_VEHICLE_SQL =
@@ -345,9 +363,10 @@ public class WeighmentHeaderSqlClient {
         if (count != null && count > 0) {
             return;
         }
+        OrderItemContext orderItem = findOrderItemContext(normalizedScheduleId);
         int inserted = jdbcTemplate.update(
                 INSERT_HEADER_FROM_ORDER_SQL,
-                weighmentItemId(),
+                resolveHeaderItemId(orderItem),
                 ScheduleIdSupport.erpIndentBind(normalizedScheduleId),
                 supervisorCode,
                 supervisorCode);
@@ -457,9 +476,48 @@ public class WeighmentHeaderSqlClient {
                 normalized);
     }
 
+    public OrderItemContext findOrderItemContext(String scheduleId) {
+        Long scheduleNo = ScheduleIdSupport.erpIndentBind(ScheduleIdSupport.normalize(scheduleId));
+        if (scheduleNo == null) {
+            return OrderItemContext.missing();
+        }
+        List<OrderItemContext> rows = jdbcTemplate.query(
+                FIND_ORDER_ITEM_SQL,
+                (rs, rowNum) -> new OrderItemContext(
+                        rs.getString("source"),
+                        rs.getString("bird_type"),
+                        readItemId(rs.getBigDecimal("item_id"))),
+                scheduleNo);
+        return rows.isEmpty() ? OrderItemContext.missing() : rows.get(0);
+    }
+
+    public Long resolveHeaderItemId(OrderItemContext orderItem) {
+        OrderItemContext context = orderItem == null ? OrderItemContext.missing() : orderItem;
+        if (WeighmentItemIdSupport.isBreederSource(context.source())) {
+            WeighmentItemIdSupport.resolveBirdType(context.source(), context.birdType(), null);
+        }
+        return WeighmentItemIdSupport.resolveItemId(
+                context.source(), context.birdType(), context.itemId(), weighmentItemId());
+    }
+
+    public String resolveHeaderBirdType(OrderItemContext orderItem, String requestBirdType) {
+        OrderItemContext context = orderItem == null ? OrderItemContext.missing() : orderItem;
+        return WeighmentItemIdSupport.resolveBirdType(context.source(), context.birdType(), requestBirdType);
+    }
+
     private Long weighmentItemId() {
         Long itemId = erpProperties.getWeighmentItemId();
-        return itemId == null ? 26001L : itemId;
+        return itemId == null ? WeighmentItemIdSupport.DEFAULT_ITEM_ID : itemId;
+    }
+
+    private static Long readItemId(BigDecimal itemId) {
+        return itemId == null ? null : itemId.longValue();
+    }
+
+    public record OrderItemContext(String source, String birdType, Long itemId) {
+        public static OrderItemContext missing() {
+            return new OrderItemContext(null, null, null);
+        }
     }
 
     private static String blankToNull(String value) {

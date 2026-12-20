@@ -113,6 +113,12 @@ public class SugMaiBirdsLiftingOrder {
     @Column(name = "ORDERTYPE")
     private String ordertype;
 
+    @Column(name = "BIRD_TYPE")
+    private String birdType;
+
+    @Column(name = "ITEM_ID")
+    private BigDecimal itemId;
+
     @Column(name = "BODY_WT")
     private BigDecimal bodyWt;
 

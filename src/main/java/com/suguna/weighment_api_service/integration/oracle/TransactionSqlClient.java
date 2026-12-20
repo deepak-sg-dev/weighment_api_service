@@ -5,7 +5,6 @@ import com.suguna.weighment_api_service.dto.transaction.SubmitCompletedWeighment
 import com.suguna.weighment_api_service.dto.transaction.TransactionAcknowledgementResponse;
 import com.suguna.weighment_api_service.dto.transaction.TransactionCorrectionRequest;
 import com.suguna.weighment_api_service.dto.transaction.TransactionRetryRequest;
-import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import com.suguna.weighment_api_service.util.WeighmentSubmitKeys;
@@ -205,19 +204,16 @@ public class TransactionSqlClient {
     private final WeighmentDetailSqlClient weighmentDetailSqlClient;
     private final WeighmentHeaderSqlClient weighmentHeaderSqlClient;
     private final LiftingScheduleSqlClient liftingScheduleSqlClient;
-    private final OracleErpProperties erpProperties;
 
     public TransactionSqlClient(
             JdbcTemplate jdbcTemplate,
             WeighmentDetailSqlClient weighmentDetailSqlClient,
             WeighmentHeaderSqlClient weighmentHeaderSqlClient,
-            LiftingScheduleSqlClient liftingScheduleSqlClient,
-            OracleErpProperties erpProperties) {
+            LiftingScheduleSqlClient liftingScheduleSqlClient) {
         this.jdbcTemplate = jdbcTemplate;
         this.weighmentDetailSqlClient = weighmentDetailSqlClient;
         this.weighmentHeaderSqlClient = weighmentHeaderSqlClient;
         this.liftingScheduleSqlClient = liftingScheduleSqlClient;
-        this.erpProperties = erpProperties;
     }
 
     public Optional<StoredTransaction> findByScheduleId(String scheduleId, String supervisorCode) {
@@ -329,6 +325,10 @@ public class TransactionSqlClient {
         Timestamp wmEnd = toTimestamp(completion == null ? null : completion.getOutTime());
         Timestamp vehicleOut = wmEnd;
         long started = System.nanoTime();
+        WeighmentHeaderSqlClient.OrderItemContext orderItem =
+                weighmentHeaderSqlClient.findOrderItemContext(normalizedScheduleId);
+        String birdType = weighmentHeaderSqlClient.resolveHeaderBirdType(orderItem, request.effectiveBirdType());
+        Long itemId = weighmentHeaderSqlClient.resolveHeaderItemId(orderItem);
 
         int updated = jdbcTemplate.update(
                 SUBMIT_UPDATE_SQL,
@@ -343,13 +343,13 @@ public class TransactionSqlClient {
                 vehicle == null ? null : vehicle.getRegistrationNumber(),
                 vehicle == null ? null : vehicle.getDriverName(),
                 scale == null ? null : scale.getDeviceId(),
-                request.effectiveBirdType(),
+                birdType,
                 request.getPlannedQuantity(),
                 wmStart,
                 wmEnd,
                 vehicleOut,
                 supervisorCode,
-                weighmentItemId(),
+                itemId,
                 remarks,
                 healthyBirdsCount,
                 feedStockBags,
@@ -370,13 +370,13 @@ public class TransactionSqlClient {
                     vehicle == null ? null : vehicle.getRegistrationNumber(),
                     vehicle == null ? null : vehicle.getDriverName(),
                     scale == null ? null : scale.getDeviceId(),
-                    request.effectiveBirdType(),
+                    birdType,
                     request.getPlannedQuantity(),
                     wmStart,
                     wmEnd,
                     vehicleOut,
                     supervisorCode,
-                    weighmentItemId(),
+                    itemId,
                     remarks,
                     healthyBirdsCount,
                     feedStockBags,
@@ -450,11 +450,6 @@ public class TransactionSqlClient {
         if (updated == 0) {
             throw new ResourceNotFoundException("Transaction", transactionId);
         }
-    }
-
-    private Long weighmentItemId() {
-        Long itemId = erpProperties.getWeighmentItemId();
-        return itemId == null ? 26001L : itemId;
     }
 
     static String formatRemarks(
