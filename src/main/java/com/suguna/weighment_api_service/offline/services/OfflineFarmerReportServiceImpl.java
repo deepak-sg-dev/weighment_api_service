@@ -159,7 +159,7 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
             String[] headers = {
                     "Site", "Customer", "Supervisor", "DC No", "Start Date",
                     "Start Time", "End Time", "Vehicle No", "Weight (Kgs)",
-                    "Birds", "Avg Weight", "Err Count", "Sch Date"
+                    "Birds", "Avg Weight", "Sch Date"
             };
 
             Row headerRow = sheet.createRow(rowIdx++);
@@ -182,8 +182,7 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
                 row.createCell(8).setCellValue(d.getWeight() != null ? d.getWeight().doubleValue() : 0.0);
                 row.createCell(9).setCellValue(d.getBirds() != null ? d.getBirds() : 0);
                 row.createCell(10).setCellValue(d.getAvgWeight() != null ? d.getAvgWeight().doubleValue() : 0.0);
-                row.createCell(11).setCellValue(d.getErrCount() != null ? d.getErrCount() : 0);
-                row.createCell(12).setCellValue(d.getSchDate() != null ? d.getSchDate() : "");
+                row.createCell(11).setCellValue(d.getSchDate() != null ? d.getSchDate() : "");
             }
 
             Row totalRow = sheet.createRow(rowIdx++);
@@ -251,11 +250,11 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
                     ? totalWeight.divide(BigDecimal.valueOf(totalBirds), 2, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO;
 
-            PdfPTable table = new PdfPTable(13);
+            PdfPTable table = new PdfPTable(12);
             table.setWidthPercentage(100);
             table.setHeaderRows(1);
             table.setSplitRows(false);
-            table.setWidths(new float[]{1.6f, 8.2f, 5.6f, 1.7f, 2.0f, 1.3f, 1.3f, 2.3f, 1.6f, 1.3f, 1.5f, 1.2f, 1.8f});
+            table.setWidths(new float[]{1.6f, 8.2f, 5.6f, 1.7f, 2.0f, 1.3f, 1.3f, 2.3f, 1.6f, 1.3f, 1.5f, 1.8f});
 
             table.addCell(PdfTableUtil.headerCellLeft("Site"));
             table.addCell(PdfTableUtil.headerCellLeft("Customer"));
@@ -268,7 +267,6 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
             table.addCell(PdfTableUtil.headerCellRight("Weight"));
             table.addCell(PdfTableUtil.headerCellRight("Birds"));
             table.addCell(PdfTableUtil.headerCellRight("Avg Wt"));
-            table.addCell(PdfTableUtil.headerCellRight("Err Cnt"));
             table.addCell(PdfTableUtil.headerCellLeft("Sch Date"));
 
             int index = 0;
@@ -286,7 +284,6 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
                 table.addCell(PdfTableUtil.dataCellRight(d.getWeight(), bg));
                 table.addCell(PdfTableUtil.dataCellRight(d.getBirds(), bg));
                 table.addCell(PdfTableUtil.dataCellRight(d.getAvgWeight(), bg));
-                table.addCell(PdfTableUtil.dataCellRight(d.getErrCount(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getSchDate(), bg));
 
                 index++;
@@ -301,10 +298,7 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
             table.addCell(PdfTableUtil.dataCellBold(totalWeight, totalBg, Element.ALIGN_RIGHT));
             table.addCell(PdfTableUtil.dataCellBold(totalBirds, totalBg, Element.ALIGN_RIGHT));
             table.addCell(PdfTableUtil.dataCellBold(overallAvgWeight, totalBg, Element.ALIGN_RIGHT));
-
-            PdfPCell endSpacer = PdfTableUtil.dataCell("", totalBg);
-            endSpacer.setColspan(2);
-            table.addCell(endSpacer);
+            table.addCell(PdfTableUtil.dataCell("", totalBg));
 
             document.add(table);
             document.close();
@@ -337,7 +331,6 @@ public class OfflineFarmerReportServiceImpl implements FarmerReportService {
                 .weight(proj.getWeight())
                 .birds(proj.getBirds())
                 .avgWeight(proj.getAvgWeight())
-                .errCount(proj.getErrCount())
                 .schDate(proj.getSchDate())
                 .build();
     }

@@ -59,10 +59,36 @@ public class DeviceServiceImpl implements DeviceService {
             limit = 20;
         }
 
+        // Resolve matching Branch IDs and Supervisor Codes when searching by name
+        Set<BigDecimal> matchingBranchIds = Collections.emptySet();
+        Set<String> matchingSupervisorCodes = Collections.emptySet();
+
+        if (search != null && !search.isBlank()) {
+            String searchLower = search.trim().toLowerCase();
+
+            matchingBranchIds = organizationBranchRepository.findAll().stream()
+                    .filter(b -> b.getBranchId() != null && b.getBranchName() != null
+                            && b.getBranchName().toLowerCase().contains(searchLower))
+                    .map(b -> BigDecimal.valueOf(b.getBranchId()))
+                    .collect(Collectors.toSet());
+
+            matchingSupervisorCodes = supervisorRepository.findAll().stream()
+                    .filter(s -> "WMT_APP".equalsIgnoreCase(s.getApplication()))
+                    .filter(s -> s.getEmpCode() != null && s.getEmpName() != null
+                            && s.getEmpName().toLowerCase().contains(searchLower))
+                    .map(Supervisor::getEmpCode)
+                    .collect(Collectors.toSet());
+        }
+
         Pageable pageable = PageRequest.of(page - 1, limit);
 
         Page<Device> devices = repository.findAll(
-                DeviceSpecification.filter("WMT_APP", branchId, search),
+                DeviceSpecification.filter(
+                        "WMT_APP",
+                        branchId,
+                        search,
+                        matchingBranchIds,
+                        matchingSupervisorCodes),
                 pageable);
 
         // 1. Collect distinct branch IDs and supervisor codes from the current page
@@ -77,7 +103,7 @@ public class DeviceServiceImpl implements DeviceService {
                 .filter(code -> code != null && !code.isBlank())
                 .collect(Collectors.toSet());
 
-        // 2. Fetch branch and supervisor names in bulk (filter out nulls to avoid NPE in Collectors.toMap)
+        // 2. Fetch branch and supervisor names in bulk
         Map<Long, String> branchNameMap = branchIds.isEmpty()
                 ? Collections.emptyMap()
                 : organizationBranchRepository.findByBranchIdIn(branchIds).stream()
@@ -173,6 +199,7 @@ public class DeviceServiceImpl implements DeviceService {
 
         return dto;
     }
+
     @Override
     public CreateDeviceResponseDTO createDevice(CreateDeviceRequestDTO request) {
 
@@ -289,12 +316,18 @@ public class DeviceServiceImpl implements DeviceService {
         Device device = repository.findFirstByAndroidId(deviceId)
                 .orElseThrow(() -> new RuntimeException("Device not found"));
 
-        if ("ACTIVE".equalsIgnoreCase(request.getStatus())) {
-            device.setStatus("A");
-        } else if ("INACTIVE".equalsIgnoreCase(request.getStatus())) {
-            device.setStatus("I");
+        if (request == null || request.getStatus() == null || request.getStatus().isBlank()) {
+            boolean isCurrentlyActive = "A".equalsIgnoreCase(device.getStatus());
+            device.setStatus(isCurrentlyActive ? "I" : "A");
         } else {
-            throw new RuntimeException("Invalid status");
+            String st = request.getStatus().trim().toUpperCase();
+            if ("ACTIVE".equals(st) || "A".equals(st)) {
+                device.setStatus("A");
+            } else if ("INACTIVE".equals(st) || "I".equals(st)) {
+                device.setStatus("I");
+            } else {
+                throw new RuntimeException("Invalid status: " + request.getStatus());
+            }
         }
 
         Date now = new Date();
