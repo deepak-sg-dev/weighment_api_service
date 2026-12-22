@@ -8,10 +8,10 @@ import java.util.Locale;
 /**
  * Resolves {@code sug_mai_birds_weighment.item_id} / {@code bird_type}.
  *
- * <p>Retail, wholesale, and broiler stay on the configured live-bird item ({@code 26001}). Breeder
- * culls copy {@code sug_mai_birds_lifting_order.item_id} and {@code bird_type}. When breeder
- * {@code item_id} is empty, {@code PSCULLM} maps to {@code 25986} and {@code PSCULLF} maps to
- * {@code 26075}.
+ * <p>All sources copy {@code sug_mai_birds_lifting_order.item_id} when it is present. Retail,
+ * wholesale, and broiler fall back to the configured live-bird item ({@code 26001}) when that
+ * value is empty. Breeder culls copy {@code bird_type}; when breeder {@code item_id} is empty,
+ * {@code PSCULLM} maps to {@code 25986} and {@code PSCULLF} maps to {@code 26075}.
  */
 public final class WeighmentItemIdSupport {
 
@@ -25,11 +25,11 @@ public final class WeighmentItemIdSupport {
 
     public static Long resolveItemId(String source, String birdType, Long orderItemId, Long defaultItemId) {
         long fallbackDefault = defaultItemId == null ? DEFAULT_ITEM_ID : defaultItemId;
-        if (!isBreederSource(source)) {
-            return fallbackDefault;
-        }
         if (orderItemId != null && orderItemId > 0L) {
             return orderItemId;
+        }
+        if (!isBreederSource(source)) {
+            return fallbackDefault;
         }
         Long mapped = fallbackItemId(birdType);
         if (mapped != null) {

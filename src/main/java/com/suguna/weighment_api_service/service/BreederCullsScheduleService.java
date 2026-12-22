@@ -50,6 +50,20 @@ public class BreederCullsScheduleService {
 
     public ScheduleListResponse listSchedules(
             AuthenticatedSupervisor supervisor, String statusCsv, Integer lookbackDays, String scheduleIdsCsv) {
+        ScheduleListFilter listFilter;
+        try {
+            listFilter = ScheduleListFilter.fromQuery(lookbackDays, scheduleIdsCsv);
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+        return listSchedules(supervisor, statusCsv, lookbackDays, listFilter);
+    }
+
+    public ScheduleListResponse listSchedules(
+            AuthenticatedSupervisor supervisor,
+            String statusCsv,
+            Integer lookbackDays,
+            ScheduleListFilter listFilter) {
         rejectDriver(supervisor);
         supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
         ScheduleListStatusFilter statusFilter = ScheduleListStatusFilter.fromQuery(statusCsv);
@@ -61,20 +75,18 @@ public class BreederCullsScheduleService {
         if (lookbackDays != null && (lookbackDays < 0 || lookbackDays > 366)) {
             throw new BadRequestException("lookbackDays must be between 0 and 366");
         }
-        ScheduleListFilter listFilter;
-        try {
-            listFilter = ScheduleListFilter.fromQuery(lookbackDays, scheduleIdsCsv);
-        } catch (IllegalArgumentException ex) {
-            throw new BadRequestException(ex.getMessage());
-        }
+        ScheduleListFilter filter = listFilter == null ? ScheduleListFilter.none() : listFilter;
 
         List<LiftingSchedule> schedules = sqlClient.listSchedules(
                 supervisor.getSupervisor().getCode(),
                 statusFilter.statuses(),
-                listFilter,
+                filter,
                 statusFilter.isIncludeAll());
         List<ScheduleSummaryDto> summaries = schedules.stream()
                 .map(schedule -> BreederCullsScheduleMapper.toSummary(schedule, supervisor.getSupervisor()))
+                .filter(summary -> filter.deliveryStatus() == null
+                        || (summary.getDeliveryStatus() != null
+                                && filter.deliveryStatus().equalsIgnoreCase(summary.getDeliveryStatus().trim())))
                 .toList();
         return ScheduleListResponse.success(summaries);
     }

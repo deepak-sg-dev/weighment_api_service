@@ -6,7 +6,9 @@ import com.suguna.weighment_api_service.dto.weighment.otp.VerifyPartyOtpResponse
 import com.suguna.weighment_api_service.dto.weighment.schedule.MarkScheduleDownloadedRequest;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleActionResponse;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailResponse;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleListFilter;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleListResponse;
+import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.dto.weighment.schedule.StartScheduleRequest;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.dto.weighment.schedule.UpdateScheduleVehicleRequest;
@@ -73,13 +75,64 @@ public class WeighmentScheduleController {
             @RequestParam(required = false) String scheduleIds,
             @RequestParam(required = false) String saleType,
             @RequestParam(required = false) String source,
-            @RequestParam(required = false) String ordertype) {
-        if (BreederCullsListFilter.matches(saleType, source, ordertype)) {
+            @RequestParam(required = false) String ordertype,
+            @RequestParam(required = false) String scheduleType,
+            @RequestParam(required = false) String scheduleNo,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
+            @RequestParam(required = false) String deliveryStatus,
+            @RequestParam(required = false) String farmCode,
+            @RequestParam(required = false) String vehicleNo,
+            @RequestParam(required = false) String birdType,
+            @RequestParam(required = false) String q) {
+        ScheduleListFilter listFilter = parseListFilter(
+                lookbackDays,
+                scheduleIds,
+                scheduleType,
+                scheduleNo,
+                fromDate,
+                toDate,
+                deliveryStatus,
+                farmCode,
+                vehicleNo,
+                birdType,
+                q);
+        if (BreederCullsListFilter.matches(saleType, source, ordertype) || listFilter.requestsBreederOnly()) {
             return ResponseEntity.ok(
-                    breederCullsScheduleService.listSchedules(supervisor, status, lookbackDays, scheduleIds));
+                    breederCullsScheduleService.listSchedules(supervisor, status, lookbackDays, listFilter));
         }
         return ResponseEntity.ok(
-                scheduleService.getAssignedSchedules(supervisor, status, lookbackDays, scheduleIds));
+                scheduleService.getAssignedSchedules(supervisor, status, lookbackDays, listFilter));
+    }
+
+    private static ScheduleListFilter parseListFilter(
+            Integer lookbackDays,
+            String scheduleIds,
+            String scheduleType,
+            String scheduleNo,
+            String fromDate,
+            String toDate,
+            String deliveryStatus,
+            String farmCode,
+            String vehicleNo,
+            String birdType,
+            String q) {
+        try {
+            return ScheduleListFilter.fromQuery(
+                    lookbackDays,
+                    scheduleIds,
+                    scheduleType,
+                    scheduleNo,
+                    fromDate,
+                    toDate,
+                    deliveryStatus,
+                    farmCode,
+                    vehicleNo,
+                    birdType,
+                    q);
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
     }
 
     /** Use for composite schedule ids (e.g. {@code 211342644/1.1}) — slashes cannot be extra path segments. */

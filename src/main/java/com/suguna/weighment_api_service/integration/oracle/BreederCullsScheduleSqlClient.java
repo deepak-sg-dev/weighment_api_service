@@ -81,6 +81,7 @@ public class BreederCullsScheduleSqlClient {
                 + BREEDER_SCOPE
                 + lookbackPredicate(lookbackDays)
                 + scheduleIdsPredicate(filter)
+                + ScheduleListFilterSql.extraPredicate(filter, true)
                 + statusWhere(statuses, includeAllStatuses);
 
         List<Object> args = new ArrayList<>(supervisorKeys);
@@ -90,6 +91,7 @@ public class BreederCullsScheduleSqlClient {
             args.add(lookbackDays);
         }
         appendScheduleIdBinds(args, filter);
+        ScheduleListFilterSql.appendExtraBinds(args, filter);
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapSchedule(rs, false), args.toArray());
     }
 

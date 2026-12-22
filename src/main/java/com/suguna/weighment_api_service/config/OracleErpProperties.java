@@ -72,8 +72,8 @@ public class OracleErpProperties {
     private Long dcRegisteredOfficeLedgerId = 2025L;
 
     /**
-     * {@code SUG_MAI_BIRDS_WEIGHMENT.ITEM_ID} for retail, wholesale, and broiler headers. Breeder culls
-     * use {@code sug_mai_birds_lifting_order.item_id} instead.
+     * Fallback {@code SUG_MAI_BIRDS_WEIGHMENT.ITEM_ID} when {@code sug_mai_birds_lifting_order.item_id}
+     * is empty. Retail, wholesale, and broiler use this default. Breeder culls use bird-type mapping.
      */
     private Long weighmentItemId = 26001L;
 

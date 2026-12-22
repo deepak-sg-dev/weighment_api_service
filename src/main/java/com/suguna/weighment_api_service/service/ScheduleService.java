@@ -20,6 +20,9 @@ import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleAdminConfigDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDeliveryDto;
 import com.suguna.weighment_api_service.integration.oracle.AdminCfgSqlClient;
+import com.suguna.weighment_api_service.integration.oracle.BreederCullsScheduleSqlClient;
+import com.suguna.weighment_api_service.mapper.BreederCullsScheduleMapper;
+import com.suguna.weighment_api_service.modules.AppModuleCodes;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.integration.oracle.ScheduleOtpSqlClient;
@@ -56,6 +59,7 @@ public class ScheduleService {
     private final AdminCfgSqlClient adminCfgSqlClient;
     private final OracleErpProperties erpProperties;
     private final SupervisorModulePermissionService supervisorModulePermissionService;
+    private final BreederCullsScheduleSqlClient breederCullsScheduleSqlClient;
 
     public ScheduleService(
             ScheduleRepository scheduleRepository,
@@ -65,7 +69,8 @@ public class ScheduleService {
             ScheduleWorkflowService scheduleWorkflowService,
             AdminCfgSqlClient adminCfgSqlClient,
             OracleErpProperties erpProperties,
-            SupervisorModulePermissionService supervisorModulePermissionService) {
+            SupervisorModulePermissionService supervisorModulePermissionService,
+            BreederCullsScheduleSqlClient breederCullsScheduleSqlClient) {
         this.scheduleRepository = scheduleRepository;
         this.retailEnrichmentService = retailEnrichmentService;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
@@ -74,10 +79,25 @@ public class ScheduleService {
         this.adminCfgSqlClient = adminCfgSqlClient;
         this.erpProperties = erpProperties;
         this.supervisorModulePermissionService = supervisorModulePermissionService;
+        this.breederCullsScheduleSqlClient = breederCullsScheduleSqlClient;
     }
 
     public ScheduleListResponse getAssignedSchedules(
             AuthenticatedSupervisor supervisor, String statusCsv, Integer lookbackDays, String scheduleIdsCsv) {
+        ScheduleListFilter listFilter;
+        try {
+            listFilter = ScheduleListFilter.fromQuery(lookbackDays, scheduleIdsCsv);
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+        return getAssignedSchedules(supervisor, statusCsv, lookbackDays, listFilter);
+    }
+
+    public ScheduleListResponse getAssignedSchedules(
+            AuthenticatedSupervisor supervisor,
+            String statusCsv,
+            Integer lookbackDays,
+            ScheduleListFilter listFilter) {
         ScheduleListStatusFilter statusFilter = ScheduleListStatusFilter.fromQuery(statusCsv);
         if (!statusFilter.isValid()) {
             throw new BadRequestException(
@@ -87,23 +107,22 @@ public class ScheduleService {
         if (lookbackDays != null && (lookbackDays < 0 || lookbackDays > 366)) {
             throw new BadRequestException("lookbackDays must be between 0 and 366");
         }
-        ScheduleListFilter listFilter;
-        try {
-            listFilter = ScheduleListFilter.fromQuery(lookbackDays, scheduleIdsCsv);
-        } catch (IllegalArgumentException ex) {
-            throw new BadRequestException(ex.getMessage());
+        ScheduleListFilter filter = listFilter == null ? ScheduleListFilter.none() : listFilter;
+        if (!supervisor.isDriver()) {
+            requireRequestedScheduleType(supervisor, filter);
         }
 
         String supervisorCode = supervisor.getSupervisor().getCode();
         List<LiftingSchedule> schedules;
         if (supervisor.isDriver()) {
             String plate = requireDriverVehicleNo(supervisor);
-            schedules = scheduleRepository.findByVehicleNo(plate, listFilter);
+            schedules = scheduleRepository.findByVehicleNo(plate, filter);
         } else {
             schedules = scheduleRepository.findBySupervisorIdAndStatusIn(
-                    supervisorCode, statusFilter.statuses(), listFilter, statusFilter.isIncludeAll());
+                    supervisorCode, statusFilter.statuses(), filter, statusFilter.isIncludeAll());
             schedules = schedules.stream()
                     .filter(schedule -> supervisorModulePermissionService.allowsSchedule(supervisor, schedule))
+                    .filter(schedule -> matchesRequestedSaleType(filter, schedule))
                     .toList();
         }
 
@@ -135,6 +154,12 @@ public class ScheduleService {
                     return ScheduleMapper.toSummary(
                             schedule, supervisor.getSupervisor(), saleType, orders, deliveryStatus);
                 })
+                .toList();
+        if (!supervisor.isDriver() && filter.includeAllScheduleTypes()) {
+            summaries = mergeBreederSummaries(supervisor, statusFilter, filter, summaries);
+        }
+        summaries = summaries.stream()
+                .filter(summary -> matchesDeliveryStatus(filter, summary.getDeliveryStatus()))
                 .toList();
         return ScheduleListResponse.success(summaries);
     }
@@ -247,6 +272,52 @@ public class ScheduleService {
                 : config.getWeightToleranceLimit().doubleValue();
         schedule.setToleranceMin(limit);
         schedule.setToleranceMax(limit);
+    }
+
+    private void requireRequestedScheduleType(AuthenticatedSupervisor supervisor, ScheduleListFilter filter) {
+        if (filter.requestsRetailOnly()) {
+            supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.RETAIL_BROILER);
+        } else if (filter.requestsWholesaleOnly()) {
+            supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.WHOLESALE_BROILER);
+        }
+    }
+
+    private boolean matchesRequestedSaleType(ScheduleListFilter filter, LiftingSchedule schedule) {
+        if (filter.requestsRetailOnly()) {
+            return retailEnrichmentService.isRetail(schedule);
+        }
+        if (filter.requestsWholesaleOnly()) {
+            return !retailEnrichmentService.isRetail(schedule);
+        }
+        return true;
+    }
+
+    private List<ScheduleSummaryDto> mergeBreederSummaries(
+            AuthenticatedSupervisor supervisor,
+            ScheduleListStatusFilter statusFilter,
+            ScheduleListFilter filter,
+            List<ScheduleSummaryDto> current) {
+        if (!supervisorModulePermissionService.hasModule(supervisor, AppModuleCodes.BREEDER_CULLS)) {
+            return current;
+        }
+        List<ScheduleSummaryDto> merged = new java.util.ArrayList<>(current);
+        breederCullsScheduleSqlClient
+                .listSchedules(
+                        supervisor.getSupervisor().getCode(),
+                        statusFilter.statuses(),
+                        filter,
+                        statusFilter.isIncludeAll())
+                .stream()
+                .map(schedule -> BreederCullsScheduleMapper.toSummary(schedule, supervisor.getSupervisor()))
+                .forEach(merged::add);
+        return merged;
+    }
+
+    private static boolean matchesDeliveryStatus(ScheduleListFilter filter, String deliveryStatus) {
+        if (filter.deliveryStatus() == null) {
+            return true;
+        }
+        return deliveryStatus != null && filter.deliveryStatus().equalsIgnoreCase(deliveryStatus.trim());
     }
 
     private LiftingSchedule loadSchedule(AuthenticatedSupervisor supervisor, String scheduleId) {

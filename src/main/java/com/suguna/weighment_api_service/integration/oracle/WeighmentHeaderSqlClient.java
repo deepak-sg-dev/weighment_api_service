@@ -387,10 +387,11 @@ public class WeighmentHeaderSqlClient {
         String customerCode = blankToNull(header.getCustomerCode());
         String customerName = blankToNull(header.getCustomerName());
         Long scheduleNo = ScheduleIdSupport.erpIndentBind(scheduleId);
+        Long itemId = resolveHeaderItemId(findOrderItemContext(scheduleId));
         int inserted = jdbcTemplate.update(
                 INSERT_COMPLETED_DELIVERY_HEADER_SQL,
                 InternalBranchCodeSupport.fromLabel(header.getBranchCode()),
-                weighmentItemId(),
+                itemId,
                 header.getOrderedQty(),
                 orderNo,
                 customerCode,

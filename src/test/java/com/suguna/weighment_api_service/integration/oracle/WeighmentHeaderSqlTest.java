@@ -27,7 +27,7 @@ class WeighmentHeaderSqlTest {
     }
 
     @Test
-    void deliveryHeaderInsertStillBindsConfiguredItemId() {
+    void deliveryHeaderInsertBindsResolvedItemId() {
         String sql = WeighmentHeaderSqlClient.INSERT_COMPLETED_DELIVERY_HEADER_SQL.replaceAll("\\s+", " ").toUpperCase();
         assertTrue(sql.contains("ITEM_ID"));
         assertTrue(sql.contains("NVL(NULLIF(TRIM(O.ORDERTYPE), ''), 'BROILER')"));

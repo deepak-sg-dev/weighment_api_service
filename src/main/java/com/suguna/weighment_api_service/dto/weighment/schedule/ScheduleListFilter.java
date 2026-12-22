@@ -1,15 +1,20 @@
 package com.suguna.weighment_api_service.dto.weighment.schedule;
 
 import com.suguna.weighment_api_service.config.OracleErpProperties;
+import com.suguna.weighment_api_service.modules.AppModuleCodes;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
+import com.suguna.weighment_api_service.util.VehicleRegistrationSupport;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Optional list API filters (intended for mobile QA / UAT). When query params are omitted, server
- * defaults from {@link OracleErpProperties} apply. Product may narrow or remove these params later.
+ * Optional list API filters. Existing callers that omit the new params keep the previous lookback /
+ * scheduleIds behavior.
  */
 public final class ScheduleListFilter {
 
@@ -17,28 +22,100 @@ public final class ScheduleListFilter {
 
     private final Integer lookbackDaysOverride;
     private final Set<String> scheduleIds;
-    /** When true, {@code order_request_date} must fall within lookback (no NULL-date bypass). */
     private final boolean requireOrderRequestDate;
+    private final String scheduleType;
+    private final LocalDate fromDate;
+    private final LocalDate toDate;
+    private final String deliveryStatus;
+    private final String farmCode;
+    private final String vehicleNo;
+    private final String birdType;
+    private final String query;
 
     private ScheduleListFilter(
-            Integer lookbackDaysOverride, Set<String> scheduleIds, boolean requireOrderRequestDate) {
+            Integer lookbackDaysOverride,
+            Set<String> scheduleIds,
+            boolean requireOrderRequestDate,
+            String scheduleType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String deliveryStatus,
+            String farmCode,
+            String vehicleNo,
+            String birdType,
+            String query) {
         this.lookbackDaysOverride = lookbackDaysOverride;
         this.scheduleIds = scheduleIds == null ? Set.of() : Set.copyOf(scheduleIds);
         this.requireOrderRequestDate = requireOrderRequestDate;
+        this.scheduleType = scheduleType;
+        this.fromDate = fromDate;
+        this.toDate = toDate;
+        this.deliveryStatus = deliveryStatus;
+        this.farmCode = farmCode;
+        this.vehicleNo = vehicleNo;
+        this.birdType = birdType;
+        this.query = query;
     }
 
     public static ScheduleListFilter fromQuery(Integer lookbackDays, String scheduleIdsCsv) {
+        return fromQuery(
+                lookbackDays, scheduleIdsCsv, null, null, null, null, null, null, null, null, null);
+    }
+
+    public static ScheduleListFilter fromQuery(
+            Integer lookbackDays,
+            String scheduleIdsCsv,
+            String scheduleType,
+            String scheduleNo,
+            String fromDate,
+            String toDate,
+            String deliveryStatus,
+            String farmCode,
+            String vehicleNo,
+            String birdType,
+            String query) {
         Integer lookback = lookbackDays;
         Set<String> ids = parseScheduleIds(scheduleIdsCsv);
-        if (lookback == null && ids.isEmpty()) {
+        String exactScheduleNo = blankToNull(scheduleNo);
+        if (exactScheduleNo != null) {
+            ids = Set.of(ScheduleIdSupport.normalize(exactScheduleNo));
+        }
+        LocalDate from = parseDate(fromDate, "fromDate");
+        LocalDate to = parseDate(toDate, "toDate");
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("fromDate must be on or before toDate");
+        }
+        String type = normalizeScheduleType(scheduleType);
+        boolean requireDate = lookback != null || from != null || to != null;
+        if (lookback == null
+                && ids.isEmpty()
+                && type == null
+                && from == null
+                && to == null
+                && blankToNull(deliveryStatus) == null
+                && blankToNull(farmCode) == null
+                && blankToNull(vehicleNo) == null
+                && blankToNull(birdType) == null
+                && blankToNull(query) == null) {
             return none();
         }
-        boolean requireDate = lookback != null;
-        return new ScheduleListFilter(lookback, ids, requireDate);
+        return new ScheduleListFilter(
+                lookback,
+                ids,
+                requireDate,
+                type,
+                from,
+                to,
+                upperOrNull(deliveryStatus),
+                blankToNull(farmCode),
+                compactVehicleOrNull(vehicleNo),
+                upperOrNull(birdType),
+                blankToNull(query));
     }
 
     public static ScheduleListFilter none() {
-        return new ScheduleListFilter(null, Set.of(), false);
+        return new ScheduleListFilter(
+                null, Set.of(), false, null, null, null, null, null, null, null, null);
     }
 
     public boolean restrictsScheduleIds() {
@@ -49,8 +126,63 @@ public final class ScheduleListFilter {
         return scheduleIds;
     }
 
-    /** {@code 0} = no order_request_date lookback clause. */
+    public String scheduleType() {
+        return scheduleType;
+    }
+
+    public boolean includeAllScheduleTypes() {
+        return "ALL".equals(scheduleType);
+    }
+
+    public boolean requestsBreederOnly() {
+        return AppModuleCodes.BREEDER_CULLS.equals(scheduleType);
+    }
+
+    public boolean requestsRetailOnly() {
+        return AppModuleCodes.RETAIL_BROILER.equals(scheduleType);
+    }
+
+    public boolean requestsWholesaleOnly() {
+        return AppModuleCodes.WHOLESALE_BROILER.equals(scheduleType);
+    }
+
+    public LocalDate fromDate() {
+        return fromDate;
+    }
+
+    public LocalDate toDate() {
+        return toDate;
+    }
+
+    public boolean hasDateRange() {
+        return fromDate != null || toDate != null;
+    }
+
+    public String deliveryStatus() {
+        return deliveryStatus;
+    }
+
+    public String farmCode() {
+        return farmCode;
+    }
+
+    public String vehicleNo() {
+        return vehicleNo;
+    }
+
+    public String birdType() {
+        return birdType;
+    }
+
+    public String query() {
+        return query;
+    }
+
+    /** {@code 0} = no order_request_date lookback clause. Date range replaces lookback. */
     public int effectiveLookbackDays(OracleErpProperties erpProperties) {
+        if (hasDateRange()) {
+            return 0;
+        }
         if (lookbackDaysOverride != null) {
             return lookbackDaysOverride;
         }
@@ -59,6 +191,34 @@ public final class ScheduleListFilter {
 
     public boolean requireOrderRequestDate() {
         return requireOrderRequestDate;
+    }
+
+    private static String normalizeScheduleType(String raw) {
+        String value = blankToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return switch (normalized) {
+            case "ALL", "*" -> "ALL";
+            case "RETAIL", "RETAIL_BROILER" -> AppModuleCodes.RETAIL_BROILER;
+            case "WHOLESALE", "WHOLESALE_BROILER" -> AppModuleCodes.WHOLESALE_BROILER;
+            case "BRCULLS", "BREEDER", "BREEDER_CULLS" -> AppModuleCodes.BREEDER_CULLS;
+            default -> throw new IllegalArgumentException(
+                    "scheduleType must be ALL, RETAIL_BROILER, WHOLESALE_BROILER, or BREEDER_CULLS");
+        };
+    }
+
+    private static LocalDate parseDate(String raw, String field) {
+        String value = blankToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException ex) {
+            throw new IllegalArgumentException(field + " must be yyyy-MM-dd");
+        }
     }
 
     private static Set<String> parseScheduleIds(String csv) {
@@ -75,5 +235,24 @@ public final class ScheduleListFilter {
                     "scheduleIds supports at most " + MAX_SCHEDULE_IDS + " ids");
         }
         return ids;
+    }
+
+    private static String compactVehicleOrNull(String vehicleNo) {
+        String compact = VehicleRegistrationSupport.normalizeOrNull(vehicleNo);
+        if (compact != null) {
+            return compact;
+        }
+        return blankToNull(vehicleNo) == null
+                ? null
+                : vehicleNo.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+    }
+
+    private static String upperOrNull(String value) {
+        String trimmed = blankToNull(value);
+        return trimmed == null ? null : trimmed.toUpperCase(Locale.ROOT);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

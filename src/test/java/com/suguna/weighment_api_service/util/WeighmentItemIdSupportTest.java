@@ -9,9 +9,10 @@ import org.junit.jupiter.api.Test;
 class WeighmentItemIdSupportTest {
 
     @Test
-    void retailAndBroilerKeepDefaultItemId() {
-        assertEquals(26001L, WeighmentItemIdSupport.resolveItemId("RETAIL", "BROILER", 25986L, 26001L));
+    void retailAndBroilerCopyLiftingItemIdThenDefault() {
+        assertEquals(25986L, WeighmentItemIdSupport.resolveItemId("RETAIL", "BROILER", 25986L, 26001L));
         assertEquals(26001L, WeighmentItemIdSupport.resolveItemId("MOBILE", "BROILER", null, 26001L));
+        assertEquals(26001L, WeighmentItemIdSupport.resolveItemId("WHOLESALE", "BROILER", 0L, 26001L));
         assertEquals("BROILER", WeighmentItemIdSupport.resolveBirdType("RETAIL", "PSCULLM", "BROILER"));
     }
 

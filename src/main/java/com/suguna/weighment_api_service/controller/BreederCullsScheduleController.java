@@ -13,7 +13,9 @@ import com.suguna.weighment_api_service.dto.weighment.otp.VerifyPartyOtpResponse
 import com.suguna.weighment_api_service.dto.weighment.schedule.MarkScheduleDownloadedRequest;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleActionResponse;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailResponse;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleListFilter;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleListResponse;
+import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.dto.weighment.schedule.StartScheduleRequest;
 import com.suguna.weighment_api_service.dto.weighment.schedule.UpdateScheduleVehicleRequest;
 import com.suguna.weighment_api_service.dto.weighment.schedule.UpdateScheduleVehicleResponse;
@@ -65,8 +67,33 @@ public class BreederCullsScheduleController {
             @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer lookbackDays,
-            @RequestParam(required = false) String scheduleIds) {
-        return ResponseEntity.ok(scheduleService.listSchedules(supervisor, status, lookbackDays, scheduleIds));
+            @RequestParam(required = false) String scheduleIds,
+            @RequestParam(required = false) String scheduleNo,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
+            @RequestParam(required = false) String deliveryStatus,
+            @RequestParam(required = false) String farmCode,
+            @RequestParam(required = false) String vehicleNo,
+            @RequestParam(required = false) String birdType,
+            @RequestParam(required = false) String q) {
+        ScheduleListFilter listFilter;
+        try {
+            listFilter = ScheduleListFilter.fromQuery(
+                    lookbackDays,
+                    scheduleIds,
+                    null,
+                    scheduleNo,
+                    fromDate,
+                    toDate,
+                    deliveryStatus,
+                    farmCode,
+                    vehicleNo,
+                    birdType,
+                    q);
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException(ex.getMessage());
+        }
+        return ResponseEntity.ok(scheduleService.listSchedules(supervisor, status, lookbackDays, listFilter));
     }
 
     @GetMapping("/schedules/detail")

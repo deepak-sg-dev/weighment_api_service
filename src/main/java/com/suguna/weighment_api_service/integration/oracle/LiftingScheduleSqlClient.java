@@ -323,6 +323,7 @@ public class LiftingScheduleSqlClient {
                 + LIST_ORDER_SOURCE_PREDICATE
                 + lookbackPredicate(lookbackDays)
                 + scheduleIdsPredicate(filter)
+                + ScheduleListFilterSql.extraPredicate(filter, false)
                 + buildStatusWhereClause(statuses, includeAllStatuses);
 
         List<Object> args = new ArrayList<>();
@@ -334,6 +335,7 @@ public class LiftingScheduleSqlClient {
             args.add(lookbackDays);
         }
         appendScheduleIdBinds(args, filter);
+        ScheduleListFilterSql.appendExtraBinds(args, filter);
 
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapListSchedule(rs), args.toArray());
     }
@@ -355,7 +357,8 @@ public class LiftingScheduleSqlClient {
                 """
                 + LIST_ORDER_SOURCE_PREDICATE
                 + lookbackPredicate(lookbackDays)
-                + scheduleIdsPredicate(filter);
+                + scheduleIdsPredicate(filter)
+                + ScheduleListFilterSql.extraPredicate(filter, false);
 
         List<Object> args = new ArrayList<>();
         args.add(compactVehicleNo);
@@ -366,6 +369,7 @@ public class LiftingScheduleSqlClient {
             args.add(lookbackDays);
         }
         appendScheduleIdBinds(args, filter);
+        ScheduleListFilterSql.appendExtraBinds(args, filter);
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapListSchedule(rs), args.toArray());
     }
 
