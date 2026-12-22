@@ -18,4 +18,8 @@ public class MenuItemDTO {
     private String parentMenuName;
 
     private Long seq;
+
+    private String status;
+
+    private String menuType;
 }

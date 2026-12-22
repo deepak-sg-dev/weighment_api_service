@@ -26,14 +26,13 @@ public interface FarmerReportRepository
             COALESCE(dev.EMP_NAME, TO_CHAR(blo.MOBILEUSEREMPID)) AS "supervisor",
             TO_CHAR(wm.REF_ID) AS "dcNo",
             TO_CHAR(wm.DC_DATE, 'DD/MM/YYYY') AS "startDate",
-            TO_CHAR(wm.WM_START_TIME, 'HH24MI') AS "startTime",
-            TO_CHAR(wm.WM_END_TIME, 'HH24MI') AS "endTime",
+            TO_CHAR(wm.WM_START_TIME, 'HH24:MI:SS') AS "startTime",
+            TO_CHAR(wm.WM_END_TIME, 'HH24:MI:SS') AS "endTime",
             wm.VEHICLE_NO AS "vehicleNo",
             blo.NO_OF_KGS AS "weight",
             blo.NO_OF_BIRDS AS "birds",
             wm.AVG_WT AS "avgWeight",
-            wm.ERRORCOUNT AS "errCount",
-            TO_CHAR(wm.ORDER_DATE, 'DD-MM-YY') AS "schDate"
+            TO_CHAR(COALESCE(blo.ORDER_REQUEST_DATE, wm.ORDER_DATE, blo.CREATION_DATE), 'DD/MM/YYYY') AS "schDate"
         FROM SUG_MAI_BIRDS_WEIGHMENT wm
         INNER JOIN SUG_MAI_BIRDS_LIFTING_ORDER blo
             ON TO_CHAR(wm.SCHEDULE_NO) = TO_CHAR(blo.ERPINDENTID)
@@ -79,14 +78,13 @@ public interface FarmerReportRepository
             COALESCE(dev.EMP_NAME, TO_CHAR(blo.MOBILEUSEREMPID)) AS "supervisor",
             TO_CHAR(wm.REF_ID) AS "dcNo",
             TO_CHAR(wm.DC_DATE, 'DD/MM/YYYY') AS "startDate",
-            TO_CHAR(wm.WM_START_TIME, 'HH24MI') AS "startTime",
-            TO_CHAR(wm.WM_END_TIME, 'HH24MI') AS "endTime",
+            TO_CHAR(wm.WM_START_TIME, 'HH24:MI:SS') AS "startTime",
+            TO_CHAR(wm.WM_END_TIME, 'HH24:MI:SS') AS "endTime",
             wm.VEHICLE_NO AS "vehicleNo",
             blo.NO_OF_KGS AS "weight",
             blo.NO_OF_BIRDS AS "birds",
             wm.AVG_WT AS "avgWeight",
-            wm.ERRORCOUNT AS "errCount",
-            TO_CHAR(wm.ORDER_DATE, 'DD-MM-YY') AS "schDate"
+            TO_CHAR(COALESCE(blo.ORDER_REQUEST_DATE, wm.ORDER_DATE, blo.CREATION_DATE), 'DD/MM/YYYY') AS "schDate"
         FROM SUG_MAI_BIRDS_WEIGHMENT wm
         INNER JOIN SUG_MAI_BIRDS_LIFTING_ORDER blo
             ON TO_CHAR(wm.SCHEDULE_NO) = TO_CHAR(blo.ERPINDENTID)

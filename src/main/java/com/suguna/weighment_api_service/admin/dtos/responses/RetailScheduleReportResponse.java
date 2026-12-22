@@ -28,5 +28,7 @@ public class RetailScheduleReportResponse {
     private String deliveryDate;
     private String downloadLog;
     private String scheduleCode;
+    private String erpScheduleCode;
+    private String npickScheduleCode;
     private String status;
 }

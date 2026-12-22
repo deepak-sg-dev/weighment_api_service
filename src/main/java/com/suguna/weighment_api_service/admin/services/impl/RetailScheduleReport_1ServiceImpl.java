@@ -205,6 +205,8 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                         .deliveryDate(null)
                         .downloadLog(downloadLog)
                         .scheduleCode(s.getErpIndentId())
+                        .erpScheduleCode(s.getErpIndentId())
+                        .npickScheduleCode(s.getErpIndentId())
                         .status(s.getLiftingStatus())
                         .build());
             } else {
@@ -242,6 +244,8 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                             .deliveryDate(delvTime != null ? delvTime.format(DOWNLOAD_TIME_FMT) : null)
                             .downloadLog(downloadLog)
                             .scheduleCode(s.getErpIndentId())
+                            .erpScheduleCode(s.getErpIndentId())
+                            .npickScheduleCode(s.getErpIndentId())
                             .status(lineStatus)
                             .build());
                 }
@@ -371,7 +375,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                     "Schedule Date", "Branch Name", "Supervisor", "Farm Name",
                     "Customer Code", "Customer Name", "Customer Address",
                     "Weight", "Quantity", "Delivery Status", "Delivery Date",
-                    "Download Log", "Schedule Code", "Status"
+                    "Download Log", "ERP Schedule Code", "Status"
             };
 
             Row headerRow = sheet.createRow(rowIdx++);
@@ -395,7 +399,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 row.createCell(9).setCellValue(d.getDeliveryStatus() != null ? d.getDeliveryStatus() : "");
                 row.createCell(10).setCellValue(d.getDeliveryDate() != null ? d.getDeliveryDate() : "");
                 row.createCell(11).setCellValue(d.getDownloadLog() != null ? d.getDownloadLog() : "");
-                row.createCell(12).setCellValue(d.getScheduleCode() != null ? d.getScheduleCode() : "");
+                row.createCell(12).setCellValue(d.getErpScheduleCode() != null ? d.getErpScheduleCode() : "");
                 row.createCell(13).setCellValue(d.getStatus() != null ? d.getStatus() : "");
             }
 
@@ -472,7 +476,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             table.addCell(PdfTableUtil.headerCellLeft("Delivery Status"));
             table.addCell(PdfTableUtil.headerCellLeft("Delivery Date"));
             table.addCell(PdfTableUtil.headerCellLeft("Download Log"));
-            table.addCell(PdfTableUtil.headerCellLeft("Schedule Code"));
+            table.addCell(PdfTableUtil.headerCellLeft("ERP Schedule Code"));
             table.addCell(PdfTableUtil.headerCellLeft("Status"));
 
             Color evenBg = new Color(250, 250, 250);
@@ -494,7 +498,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 table.addCell(PdfTableUtil.dataCell(d.getDeliveryStatus(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getDeliveryDate(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getDownloadLog(), rowBg));
-                table.addCell(PdfTableUtil.dataCell(d.getScheduleCode(), rowBg));
+                table.addCell(PdfTableUtil.dataCell(d.getErpScheduleCode(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getStatus(), rowBg));
             }
 

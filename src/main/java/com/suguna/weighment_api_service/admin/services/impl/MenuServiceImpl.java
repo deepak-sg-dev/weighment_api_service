@@ -38,19 +38,22 @@ public class MenuServiceImpl implements MenuService {
                         (existing, replacement) -> existing
                 ));
 
+        String normalizedStatus = mapStatus(status);
+        String normalizedType = mapMenuType(menuType);
+
+        String trimmedSearch = (search != null) ? search.trim().toLowerCase() : null;
+        String cleanIdSearch = (trimmedSearch != null && trimmedSearch.startsWith("#"))
+                ? trimmedSearch.substring(1)
+                : trimmedSearch;
+
         List<MenuItemDTO> items = allMenus.stream()
-                .filter(m -> search == null
-                        || search.isBlank()
-                        || (m.getMenuName() != null && m.getMenuName().toLowerCase().contains(search.toLowerCase()))
-                        || (m.getMenuPath() != null && m.getMenuPath().toLowerCase().contains(search.toLowerCase())))
-                .filter(m -> status == null
-                        || status.isBlank()
-                        || "ALL".equalsIgnoreCase(status)
-                        || status.equalsIgnoreCase(m.getStatus()))
-                .filter(m -> menuType == null
-                        || menuType.isBlank()
-                        || "ALL".equalsIgnoreCase(menuType)
-                        || menuType.equalsIgnoreCase(m.getMenuType()))
+                .filter(m -> matchesSearch(m, menuNameById, trimmedSearch, cleanIdSearch))
+                .filter(m -> normalizedStatus == null
+                        || "ALL".equalsIgnoreCase(normalizedStatus)
+                        || normalizedStatus.equalsIgnoreCase(m.getStatus()))
+                .filter(m -> normalizedType == null
+                        || "ALL".equalsIgnoreCase(normalizedType)
+                        || normalizedType.equalsIgnoreCase(m.getMenuType()))
                 .map(m -> {
                     MenuItemDTO dto = new MenuItemDTO();
                     dto.setId(m.getId());
@@ -61,6 +64,8 @@ public class MenuServiceImpl implements MenuService {
                             m.getParentId() != null ? menuNameById.get(m.getParentId()) : null
                     );
                     dto.setSeq(m.getSeq());
+                    dto.setStatus(m.getStatus());
+                    dto.setMenuType(m.getMenuType());
                     return dto;
                 })
                 .toList();
@@ -71,20 +76,79 @@ public class MenuServiceImpl implements MenuService {
         return response;
     }
 
+    private boolean matchesSearch(
+            Menu m,
+            Map<Long, String> menuNameById,
+            String trimmedSearch,
+            String cleanIdSearch) {
+
+        if (trimmedSearch == null || trimmedSearch.isBlank()) {
+            return true;
+        }
+
+        // 1. ID (supports "5", "#5", "135", etc.)
+        if (m.getId() != null && String.valueOf(m.getId()).contains(cleanIdSearch)) {
+            return true;
+        }
+
+        // 2. Menu Name
+        if (m.getMenuName() != null && m.getMenuName().toLowerCase().contains(trimmedSearch)) {
+            return true;
+        }
+
+        // 3. Route Path
+        if (m.getMenuPath() != null && m.getMenuPath().toLowerCase().contains(trimmedSearch)) {
+            return true;
+        }
+
+        // 4. Parent Menu Name
+        if (m.getParentId() != null) {
+            String parentName = menuNameById.get(m.getParentId());
+            if (parentName != null && parentName.toLowerCase().contains(trimmedSearch)) {
+                return true;
+            }
+        }
+
+        // 5. Menu Type (matches DB "MAIN"/"CHILD" and UI "MENU"/"SUBMENU")
+        if (m.getMenuType() != null) {
+            String dbType = m.getMenuType().toLowerCase();
+            String uiType = "MAIN".equalsIgnoreCase(dbType) ? "menu" : "submenu";
+            if (dbType.contains(trimmedSearch) || uiType.contains(trimmedSearch)) {
+                return true;
+            }
+        }
+
+        // 6. Sequence Number
+        if (m.getSeq() != null && String.valueOf(m.getSeq()).contains(trimmedSearch)) {
+            return true;
+        }
+
+        // 7. Status (matches DB "A"/"I" and UI "Active"/"Inactive")
+        if (m.getStatus() != null) {
+            String dbStatus = m.getStatus().toLowerCase();
+            String uiStatus = "A".equalsIgnoreCase(dbStatus) ? "active" : "inactive";
+            if (dbStatus.contains(trimmedSearch) || uiStatus.contains(trimmedSearch)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     @Override
     public MenuListResponseDTO getParentMenus() {
 
         List<MenuItemDTO> items = menuRepository
-                .findByApplicationAndMenuTypeAndStatusOrderBySeqAsc(
-                        APP_NAME,
-                        "MAIN",
-                        "A")
+                .findByApplicationOrderBySeqAsc(APP_NAME)
                 .stream()
+                .filter(m -> "MAIN".equalsIgnoreCase(m.getMenuType()))
+                .filter(m -> "A".equalsIgnoreCase(m.getStatus()) || "I".equalsIgnoreCase(m.getStatus()))
                 .map(m -> {
                     MenuItemDTO dto = new MenuItemDTO();
                     dto.setId(m.getId());
                     dto.setName(m.getMenuName());
                     dto.setPath(m.getMenuPath());
+                    dto.setStatus(m.getStatus());
                     return dto;
                 })
                 .toList();
@@ -108,7 +172,9 @@ public class MenuServiceImpl implements MenuService {
         menu.setMenuType(mapMenuType(request.getMenuType()));
         menu.setMenuFor("EMPLOYEE");
         menu.setSeq(request.getSeq());
-        menu.setStatus(mapStatus(request.getStatus()));
+
+        String mapped = mapStatus(request.getStatus());
+        menu.setStatus(mapped != null ? mapped : "A");
 
         menuRepository.save(menu);
 
@@ -146,9 +212,24 @@ public class MenuServiceImpl implements MenuService {
             menu.setSeq(request.getSeq());
         }
 
-        if (request.getStatus() != null) {
+        if (request.getStatus() != null && !request.getStatus().isBlank()) {
             menu.setStatus(mapStatus(request.getStatus()));
         }
+
+        menuRepository.save(menu);
+
+        UpdateResponseDTO response = new UpdateResponseDTO();
+        response.setUpdated(true);
+
+        return response;
+    }
+
+    public UpdateResponseDTO toggleMenuStatus(Long menuId) {
+        Menu menu = menuRepository.findById(menuId)
+                .orElseThrow(() -> new RuntimeException("Menu not found"));
+
+        boolean isCurrentlyActive = "A".equalsIgnoreCase(menu.getStatus());
+        menu.setStatus(isCurrentlyActive ? "I" : "A");
 
         menuRepository.save(menu);
 
@@ -164,15 +245,17 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
-        if ("ACTIVE".equalsIgnoreCase(status)) {
+        String trimmed = status.trim().toUpperCase();
+
+        if ("ACTIVE".equals(trimmed) || "A".equals(trimmed) || "TRUE".equals(trimmed)) {
             return "A";
         }
 
-        if ("INACTIVE".equalsIgnoreCase(status)) {
+        if ("INACTIVE".equals(trimmed) || "I".equals(trimmed) || "FALSE".equals(trimmed)) {
             return "I";
         }
 
-        return status;
+        return trimmed;
     }
 
     private String mapMenuType(String menuType) {
@@ -181,15 +264,16 @@ public class MenuServiceImpl implements MenuService {
             return null;
         }
 
-        if ("MENU".equalsIgnoreCase(menuType)) {
+        String trimmed = menuType.trim().toUpperCase();
+
+        if ("MENU".equals(trimmed) || "MAIN".equals(trimmed)) {
             return "MAIN";
         }
 
-        if ("SUBMENU".equalsIgnoreCase(menuType)
-                || "CHILD".equalsIgnoreCase(menuType)) {
+        if ("SUBMENU".equals(trimmed) || "CHILD".equals(trimmed)) {
             return "CHILD";
         }
 
-        return menuType;
+        return trimmed;
     }
 }

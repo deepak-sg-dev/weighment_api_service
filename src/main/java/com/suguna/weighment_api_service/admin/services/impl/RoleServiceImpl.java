@@ -29,6 +29,8 @@ import java.util.Objects;
 @Service("onlineRoleService")
 public class RoleServiceImpl implements RoleService {
 
+    private static final String APP_NAME = "WMT_APP";
+
     @Autowired
     private RoleRepository roleRepository;
 
@@ -44,7 +46,7 @@ public class RoleServiceImpl implements RoleService {
 
         Role role = new Role();
 
-        role.setApplication("WMT_APP");
+        role.setApplication(APP_NAME);
         role.setRoleName(request.getRoleName());
         role.setRoleDesc(request.getRoleDescription());
         role.setRoleFor(request.getRoleFor());
@@ -108,12 +110,14 @@ public class RoleServiceImpl implements RoleService {
     @Override
     public RoleListResponseDTO getRoles() {
 
+        // Return both Active ("A") and Inactive ("I") roles for WMT_APP
         List<RoleListItemDTO> items =
                 roleRepository
-                        .findByApplicationAndStatus(
-                                "WMT_APP",
-                                "A")
+                        .findAll()
                         .stream()
+                        .filter(role -> APP_NAME.equalsIgnoreCase(role.getApplication()))
+                        .filter(role -> "A".equalsIgnoreCase(role.getStatus())
+                                || "I".equalsIgnoreCase(role.getStatus()))
                         .map(role -> {
 
                             RoleListItemDTO dto =
@@ -144,7 +148,7 @@ public class RoleServiceImpl implements RoleService {
         List<MenuItemDTO> items =
                 menuRepository
                         .findByApplicationAndStatus(
-                                "WMT_APP",
+                                APP_NAME,
                                 "A")
                         .stream()
                         .filter(menu ->
@@ -274,7 +278,7 @@ public class RoleServiceImpl implements RoleService {
                     request.getRoleFor());
         }
 
-        if (request.getStatus() != null) {
+        if (request.getStatus() != null && !request.getStatus().isBlank()) {
             role.setStatus(
                     mapStatus(request.getStatus()));
         }
@@ -290,6 +294,30 @@ public class RoleServiceImpl implements RoleService {
 
         return response;
     }
+
+    @Override
+    public UpdateResponseDTO toggleRoleStatus(Long roleId) {
+
+        Role role =
+                roleRepository.findById(roleId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Role not found"));
+
+        boolean isCurrentlyActive = "A".equalsIgnoreCase(role.getStatus());
+        role.setStatus(isCurrentlyActive ? "I" : "A");
+        role.setUpdatedAt(new Date());
+
+        roleRepository.save(role);
+
+        UpdateResponseDTO response =
+                new UpdateResponseDTO();
+
+        response.setUpdated(true);
+
+        return response;
+    }
+
     @Override
     public UpdateResponseDTO updatePermissions(
             Long roleId,
@@ -354,20 +382,23 @@ public class RoleServiceImpl implements RoleService {
 
         return response;
     }
+
     private String mapStatus(String status) {
 
         if (status == null || status.isBlank()) {
             return null;
         }
 
-        if ("ACTIVE".equalsIgnoreCase(status)) {
+        String trimmed = status.trim().toUpperCase();
+
+        if ("ACTIVE".equals(trimmed) || "A".equals(trimmed) || "TRUE".equals(trimmed)) {
             return "A";
         }
 
-        if ("INACTIVE".equalsIgnoreCase(status)) {
+        if ("INACTIVE".equals(trimmed) || "I".equals(trimmed) || "FALSE".equals(trimmed)) {
             return "I";
         }
 
-        return status;
+        return trimmed;
     }
 }

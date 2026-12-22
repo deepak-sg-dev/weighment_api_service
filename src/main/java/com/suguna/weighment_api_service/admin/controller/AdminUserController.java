@@ -86,4 +86,17 @@ public class AdminUserController {
                 "SUCCESS"
         );
     }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<String>> toggleUserStatus(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @PathVariable Long id) {
+
+        resolveService(dbMode).deactivateUser(id);
+
+        return Response.success(
+                "User status updated successfully",
+                "SUCCESS"
+        );
+    }
 }
