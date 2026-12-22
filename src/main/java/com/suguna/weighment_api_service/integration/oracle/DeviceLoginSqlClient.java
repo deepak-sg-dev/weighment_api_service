@@ -29,7 +29,8 @@ public class DeviceLoginSqlClient {
                    NVL(b.mobile_no, NVL(d.contact_number, '0000000000')) AS supervisor_mobile,
                    c.branch_id AS branch_id,
                    c.branch_code AS branch_code,
-                   NVL(c.branch_name, c.branch_code) AS branch_name
+                   NVL(c.branch_name, c.branch_code) AS branch_name,
+                   d.ledger_id AS ledger_id
               FROM sug_mai_devicedata d
               JOIN sug_hr_emp_mst_mv b
                 ON d.emp_code = b.emp_no
@@ -65,6 +66,7 @@ public class DeviceLoginSqlClient {
                             .mobile(rs.getString("supervisor_mobile"))
                             .branchId(rs.getString("branch_id"))
                             .branchName(rs.getString("branch_name"))
+                            .ledgerId(readLedgerId(rs.getObject("ledger_id")))
                             .active(enabled)
                             .build();
                     return DeviceRegistration.builder()
@@ -117,6 +119,20 @@ public class DeviceLoginSqlClient {
         args.add(erpProperties.getDeviceLoginApplicationCode());
         args.add(deviceId.trim());
         jdbcTemplate.update(sql.toString(), args.toArray());
+    }
+
+    private static Long readLedgerId(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.toString().trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static String blankToNull(String value) {

@@ -32,18 +32,21 @@ public class AuthService {
     private final DriverVehicleLoginService driverVehicleLoginService;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
     public AuthService(
             DeviceRegistry deviceRegistry,
             DeviceLoginSqlClient deviceLoginSqlClient,
             DriverVehicleLoginService driverVehicleLoginService,
             JwtService jwtService,
-            JwtProperties jwtProperties) {
+            JwtProperties jwtProperties,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.deviceRegistry = deviceRegistry;
         this.deviceLoginSqlClient = deviceLoginSqlClient;
         this.driverVehicleLoginService = driverVehicleLoginService;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     public DeviceLoginResponse deviceLogin(DeviceLoginRequest request) {
@@ -79,6 +82,8 @@ public class AuthService {
                 .expiresIn(jwtProperties.getExpiresInSeconds())
                 .userType("APP")
                 .role("EMPLOYEE")
+                .allowedModules(supervisorModulePermissionService.listAllowedModules(
+                        supervisor, request.getDeviceId()))
                 .supervisor(SupervisorDto.from(supervisor))
                 .build();
     }
@@ -91,6 +96,7 @@ public class AuthService {
                 .role(driver ? "DRIVER" : "EMPLOYEE")
                 .vehicleNo(authenticatedSupervisor.getVehicleNo())
                 .menus(driver ? driverMenus() : null)
+                .allowedModules(driver ? null : supervisorModulePermissionService.listAllowedModules(authenticatedSupervisor))
                 .supervisor(driver ? null : SupervisorDto.from(authenticatedSupervisor.getSupervisor()))
                 .driver(DriverDto.from(authenticatedSupervisor))
                 .build();

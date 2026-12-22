@@ -5,6 +5,7 @@ import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.integration.oracle.BreederCullsScheduleSqlClient;
+import com.suguna.weighment_api_service.modules.AppModuleCodes;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import org.springframework.stereotype.Service;
@@ -15,15 +16,20 @@ public class BreederCullsDcService {
 
     private final BreederCullsScheduleSqlClient sqlClient;
     private final ScheduleDcDocumentService scheduleDcDocumentService;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
     public BreederCullsDcService(
-            BreederCullsScheduleSqlClient sqlClient, ScheduleDcDocumentService scheduleDcDocumentService) {
+            BreederCullsScheduleSqlClient sqlClient,
+            ScheduleDcDocumentService scheduleDcDocumentService,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.sqlClient = sqlClient;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     public WeighmentDcResponse getLiftingDc(AuthenticatedSupervisor supervisor, String scheduleId) {
         BreederCullsScheduleService.rejectDriver(supervisor);
+        supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
         String normalized = ScheduleIdSupport.normalize(scheduleId);
         LiftingSchedule schedule = sqlClient
                 .findDetail(supervisor.getSupervisor().getCode(), normalized)

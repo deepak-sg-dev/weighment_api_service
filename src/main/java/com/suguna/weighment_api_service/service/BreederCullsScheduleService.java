@@ -18,6 +18,7 @@ import com.suguna.weighment_api_service.integration.oracle.AdminCfgSqlClient;
 import com.suguna.weighment_api_service.integration.oracle.BreederCullsScheduleSqlClient;
 import com.suguna.weighment_api_service.integration.oracle.ScheduleOtpSqlClient;
 import com.suguna.weighment_api_service.mapper.BreederCullsScheduleMapper;
+import com.suguna.weighment_api_service.modules.AppModuleCodes;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import java.util.List;
@@ -32,21 +33,25 @@ public class BreederCullsScheduleService {
     private final AdminCfgSqlClient adminCfgSqlClient;
     private final OracleErpProperties erpProperties;
     private final BreederCullsDcService breederCullsDcService;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
     public BreederCullsScheduleService(
             BreederCullsScheduleSqlClient sqlClient,
             AdminCfgSqlClient adminCfgSqlClient,
             OracleErpProperties erpProperties,
-            BreederCullsDcService breederCullsDcService) {
+            BreederCullsDcService breederCullsDcService,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.sqlClient = sqlClient;
         this.adminCfgSqlClient = adminCfgSqlClient;
         this.erpProperties = erpProperties;
         this.breederCullsDcService = breederCullsDcService;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     public ScheduleListResponse listSchedules(
             AuthenticatedSupervisor supervisor, String statusCsv, Integer lookbackDays, String scheduleIdsCsv) {
         rejectDriver(supervisor);
+        supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
         ScheduleListStatusFilter statusFilter = ScheduleListStatusFilter.fromQuery(statusCsv);
         if (!statusFilter.isValid()) {
             throw new BadRequestException(
@@ -76,6 +81,7 @@ public class BreederCullsScheduleService {
 
     public ScheduleDetailResponse getScheduleDetails(AuthenticatedSupervisor supervisor, String scheduleId) {
         rejectDriver(supervisor);
+        supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
         LiftingSchedule schedule = requireDetail(supervisor, scheduleId);
         ScheduleAdminConfigDto adminConfig = applyAdminConfig(schedule);
         ScheduleOtpSqlClient.ScheduleOtpRow otpRow = sqlClient
@@ -91,6 +97,7 @@ public class BreederCullsScheduleService {
     }
 
     public LiftingSchedule requireDetail(AuthenticatedSupervisor supervisor, String scheduleId) {
+        supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
         String normalized = ScheduleIdSupport.normalize(scheduleId);
         return sqlClient
                 .findDetail(supervisor.getSupervisor().getCode(), normalized)
@@ -102,6 +109,7 @@ public class BreederCullsScheduleService {
     }
 
     public LiftingSchedule requireAction(AuthenticatedSupervisor supervisor, String scheduleId) {
+        supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
         String normalized = ScheduleIdSupport.normalize(scheduleId);
         return sqlClient
                 .findForAction(supervisor.getSupervisor().getCode(), normalized)

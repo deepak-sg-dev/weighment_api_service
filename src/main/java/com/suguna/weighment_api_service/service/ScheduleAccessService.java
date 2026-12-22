@@ -6,6 +6,7 @@ import com.suguna.weighment_api_service.domain.RetailScheduleContext;
 import com.suguna.weighment_api_service.exception.ApiException;
 import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
+import com.suguna.weighment_api_service.modules.AppModuleCodes;
 import com.suguna.weighment_api_service.repository.RetailDeliveryRepository;
 import com.suguna.weighment_api_service.repository.ScheduleRepository;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
@@ -21,11 +22,15 @@ public class ScheduleAccessService {
 
     private final ScheduleRepository scheduleRepository;
     private final RetailDeliveryRepository retailDeliveryRepository;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
     public ScheduleAccessService(
-            ScheduleRepository scheduleRepository, RetailDeliveryRepository retailDeliveryRepository) {
+            ScheduleRepository scheduleRepository,
+            RetailDeliveryRepository retailDeliveryRepository,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.scheduleRepository = scheduleRepository;
         this.retailDeliveryRepository = retailDeliveryRepository;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     public String liftingSupervisorCode(AuthenticatedSupervisor session, String scheduleId) {
@@ -47,9 +52,11 @@ public class ScheduleAccessService {
         if (session.isDriver()) {
             return requireLiftingForDriver(session, normalized, false);
         }
-        return scheduleRepository
+        LiftingSchedule schedule = scheduleRepository
                 .findByScheduleIdAndSupervisorId(normalized, session.getSupervisor().getCode())
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + normalized));
+        supervisorModulePermissionService.requireScheduleAccess(session, schedule);
+        return schedule;
     }
 
     /** Same access as {@link #requireLifting} without GPS view or weighment vehicle subqueries. */
@@ -65,9 +72,11 @@ public class ScheduleAccessService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Schedule not found with id: " + normalized + " for vehicle " + plate));
         }
-        return scheduleRepository
+        LiftingSchedule schedule = scheduleRepository
                 .findForDcByScheduleIdAndSupervisorId(normalized, session.getSupervisor().getCode())
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + normalized));
+        supervisorModulePermissionService.requireScheduleAccess(session, schedule);
+        return schedule;
     }
 
     public LiftingSchedule requireLiftingForAction(AuthenticatedSupervisor session, String scheduleId) {
@@ -75,13 +84,18 @@ public class ScheduleAccessService {
         if (session.isDriver()) {
             return requireLiftingForDriver(session, normalized, true);
         }
-        return scheduleRepository
+        LiftingSchedule schedule = scheduleRepository
                 .findForActionByScheduleIdAndSupervisorId(normalized, session.getSupervisor().getCode())
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Schedule not found: " + normalized));
+        supervisorModulePermissionService.requireScheduleAccess(session, schedule);
+        return schedule;
     }
 
     public RetailScheduleContext loadRetailSchedule(AuthenticatedSupervisor session, String scheduleId) {
         String normalized = requireScheduleId(scheduleId);
+        if (!session.isDriver()) {
+            supervisorModulePermissionService.requireModule(session, AppModuleCodes.RETAIL_BROILER);
+        }
         return retailDeliveryRepository.loadRetailSchedule(
                 liftingSupervisorCode(session, normalized), normalized);
     }

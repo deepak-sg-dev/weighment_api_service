@@ -55,6 +55,7 @@ public class ScheduleService {
     private final ScheduleWorkflowService scheduleWorkflowService;
     private final AdminCfgSqlClient adminCfgSqlClient;
     private final OracleErpProperties erpProperties;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
     public ScheduleService(
             ScheduleRepository scheduleRepository,
@@ -63,7 +64,8 @@ public class ScheduleService {
             ScheduleOtpSqlClient scheduleOtpSqlClient,
             ScheduleWorkflowService scheduleWorkflowService,
             AdminCfgSqlClient adminCfgSqlClient,
-            OracleErpProperties erpProperties) {
+            OracleErpProperties erpProperties,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.scheduleRepository = scheduleRepository;
         this.retailEnrichmentService = retailEnrichmentService;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
@@ -71,6 +73,7 @@ public class ScheduleService {
         this.scheduleWorkflowService = scheduleWorkflowService;
         this.adminCfgSqlClient = adminCfgSqlClient;
         this.erpProperties = erpProperties;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     public ScheduleListResponse getAssignedSchedules(
@@ -99,6 +102,9 @@ public class ScheduleService {
         } else {
             schedules = scheduleRepository.findBySupervisorIdAndStatusIn(
                     supervisorCode, statusFilter.statuses(), listFilter, statusFilter.isIncludeAll());
+            schedules = schedules.stream()
+                    .filter(schedule -> supervisorModulePermissionService.allowsSchedule(supervisor, schedule))
+                    .toList();
         }
 
         List<String> retailScheduleIds = schedules.stream()
@@ -268,13 +274,15 @@ public class ScheduleService {
         var found = lightweight
                 ? scheduleRepository.findForActionByScheduleIdAndSupervisorId(normalizedScheduleId, supervisorCode)
                 : scheduleRepository.findByScheduleIdAndSupervisorId(normalizedScheduleId, supervisorCode);
-        return found.orElseThrow(() -> new ResourceNotFoundException(
+        LiftingSchedule schedule = found.orElseThrow(() -> new ResourceNotFoundException(
                 "Schedule not found with id: "
                         + normalizedScheduleId
                         + " for supervisor "
                         + supervisorCode
                         + ". For ids containing '/' (e.g. 211342644/1.1), call GET /weighment/schedules/detail?scheduleId=... "
                         + "instead of a path segment, or URL-encode the slash as %2F."));
+        supervisorModulePermissionService.requireScheduleAccess(supervisor, schedule);
+        return schedule;
     }
 
     private static void rejectDriverMutation(AuthenticatedSupervisor supervisor) {
