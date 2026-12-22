@@ -30,8 +30,10 @@ class ScheduleListFilterSqlTest {
                 "BROILER",
                 "suguna");
         String sql = ScheduleListFilterSql.extraPredicate(filter, false).toUpperCase();
-        assertTrue(sql.contains("ORDER_REQUEST_DATE >="));
-        assertTrue(sql.contains("ORDER_REQUEST_DATE <"));
+        assertTrue(sql.contains("TRUNC(NVL(O.ORDER_REQUEST_DATE, O.CREATION_DATE)) >="));
+        assertTrue(sql.contains("TO_DATE(?, 'YYYY-MM-DD')"));
+        assertTrue(sql.contains("TRUNC(NVL(O.ORDER_REQUEST_DATE, O.CREATION_DATE)) <="));
+        assertTrue(ScheduleListFilterSql.lookbackPredicate(7).toUpperCase().contains("TRUNC(SYSDATE) - ?"));
         assertTrue(sql.contains("FARMERCODE"));
         assertTrue(sql.contains("VEHICLENO"));
         assertTrue(sql.contains("ORDERTYPE"));

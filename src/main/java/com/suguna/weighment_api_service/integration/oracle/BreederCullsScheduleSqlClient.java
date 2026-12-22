@@ -79,7 +79,7 @@ public class BreederCullsScheduleSqlClient {
                 + " WHERE "
                 + supervisorPredicate(supervisorKeys)
                 + BREEDER_SCOPE
-                + lookbackPredicate(lookbackDays)
+                + ScheduleListFilterSql.lookbackPredicate(lookbackDays)
                 + scheduleIdsPredicate(filter)
                 + ScheduleListFilterSql.extraPredicate(filter, true)
                 + statusWhere(statuses, includeAllStatuses);
@@ -312,7 +312,7 @@ public class BreederCullsScheduleSqlClient {
                    o.weighment_type AS scale_type,
                    NVL(o.no_of_birds, 0) AS planned_quantity,
                    NVL(o.no_of_kgs, 0) AS planned_quantity_kg,
-                   o.order_request_date,
+                   NVL(o.order_request_date, o.creation_date) AS order_request_date,
                    o.branchcode AS branch_code,
                    TO_CHAR(o.branchid) AS branch_id,
                    TRIM(org.branch_name) AS branch_name,
@@ -448,15 +448,6 @@ public class BreederCullsScheduleSqlClient {
         return """
              (TRIM(o.mobileuserempid) = TRIM(?)
               OR LTRIM(TRIM(o.mobileuserempid), '0') = LTRIM(TRIM(?), '0'))
-            """;
-    }
-
-    private static String lookbackPredicate(int lookbackDays) {
-        if (lookbackDays <= 0) {
-            return "";
-        }
-        return """
-             AND o.order_request_date >= TRUNC(SYSDATE) - ?
             """;
     }
 

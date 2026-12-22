@@ -5,7 +5,9 @@ import com.suguna.weighment_api_service.modules.AppModuleCodes;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
 import com.suguna.weighment_api_service.util.VehicleRegistrationSupport;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -19,6 +21,11 @@ import java.util.stream.Collectors;
 public final class ScheduleListFilter {
 
     private static final int MAX_SCHEDULE_IDS = 50;
+    private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
+    private static final DateTimeFormatter DMY_DASH =
+            DateTimeFormatter.ofPattern("dd-MM-uuuu").withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter DMY_SLASH =
+            DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
 
     private final Integer lookbackDaysOverride;
     private final Set<String> scheduleIds;
@@ -214,10 +221,17 @@ public final class ScheduleListFilter {
         if (value == null) {
             return null;
         }
+        String datePart = value.length() >= 10 && value.charAt(4) == '-' ? value.substring(0, 10) : value;
         try {
-            return LocalDate.parse(value);
+            if (datePart.indexOf('-') == 2) {
+                return LocalDate.parse(datePart, DMY_DASH);
+            }
+            if (datePart.indexOf('/') == 2) {
+                return LocalDate.parse(datePart, DMY_SLASH);
+            }
+            return LocalDate.parse(datePart, ISO_DATE);
         } catch (DateTimeParseException ex) {
-            throw new IllegalArgumentException(field + " must be yyyy-MM-dd");
+            throw new IllegalArgumentException(field + " must be yyyy-MM-dd or dd-MM-yyyy");
         }
     }
 

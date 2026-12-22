@@ -2,11 +2,13 @@ package com.suguna.weighment_api_service.integration.oracle;
 
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleListFilter;
 import com.suguna.weighment_api_service.util.ScheduleIdSupport;
-import java.sql.Date;
 import java.util.List;
 
 /** Optional SQL fragments for schedule list filters. Empty when the corresponding param is omitted. */
 final class ScheduleListFilterSql {
+
+    /** Schedule day used by list lookback, date range, and {@code scheduledAt}. */
+    static final String LIST_DATE_EXPR = "NVL(o.order_request_date, o.creation_date)";
 
     private ScheduleListFilterSql() {}
 
@@ -16,10 +18,10 @@ final class ScheduleListFilterSql {
         }
         StringBuilder sql = new StringBuilder();
         if (filter.fromDate() != null) {
-            sql.append(" AND o.order_request_date >= ? ");
+            sql.append(" AND TRUNC(").append(LIST_DATE_EXPR).append(") >= TO_DATE(?, 'YYYY-MM-DD') ");
         }
         if (filter.toDate() != null) {
-            sql.append(" AND o.order_request_date < ? ");
+            sql.append(" AND TRUNC(").append(LIST_DATE_EXPR).append(") <= TO_DATE(?, 'YYYY-MM-DD') ");
         }
         if (filter.farmCode() != null) {
             sql.append(" AND (TRIM(o.farmercode) = TRIM(?) OR TRIM(f.farm_code) = TRIM(?)) ");
@@ -53,10 +55,10 @@ final class ScheduleListFilterSql {
             return;
         }
         if (filter.fromDate() != null) {
-            args.add(Date.valueOf(filter.fromDate()));
+            args.add(filter.fromDate().toString());
         }
         if (filter.toDate() != null) {
-            args.add(Date.valueOf(filter.toDate().plusDays(1)));
+            args.add(filter.toDate().toString());
         }
         if (filter.farmCode() != null) {
             args.add(filter.farmCode());
@@ -81,9 +83,7 @@ final class ScheduleListFilterSql {
         if (lookbackDays <= 0) {
             return "";
         }
-        return """
-             AND o.order_request_date >= TRUNC(SYSDATE) - ?
-            """;
+        return " AND TRUNC(" + LIST_DATE_EXPR + ") >= TRUNC(SYSDATE) - ? ";
     }
 
     static String scheduleIdsPredicate(ScheduleListFilter filter) {

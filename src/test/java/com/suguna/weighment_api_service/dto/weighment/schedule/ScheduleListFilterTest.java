@@ -54,6 +54,27 @@ class ScheduleListFilterTest {
     }
 
     @Test
+    void parsesDayMonthYearDates() {
+        ScheduleListFilter filter = ScheduleListFilter.fromQuery(
+                null, null, null, null, "01-12-2026", "22-12-2026", null, null, null, null, null);
+        assertEquals(LocalDate.of(2026, 12, 1), filter.fromDate());
+        assertEquals(LocalDate.of(2026, 12, 22), filter.toDate());
+        assertTrue(filter.hasDateRange());
+    }
+
+    @Test
+    void lookbackOverrideWinsOverDefaultAndDateRangeClearsLookback() {
+        com.suguna.weighment_api_service.config.OracleErpProperties props =
+                new com.suguna.weighment_api_service.config.OracleErpProperties();
+        props.setScheduleListLookbackDays(2);
+        assertEquals(7, ScheduleListFilter.fromQuery(7, null).effectiveLookbackDays(props));
+        assertEquals(2, ScheduleListFilter.none().effectiveLookbackDays(props));
+        ScheduleListFilter ranged = ScheduleListFilter.fromQuery(
+                7, null, null, null, "2026-12-01", "2026-12-22", null, null, null, null, null);
+        assertEquals(0, ranged.effectiveLookbackDays(props));
+    }
+
+    @Test
     void rejectsInvalidDateAndType() {
         assertThrows(
                 IllegalArgumentException.class,
@@ -62,7 +83,7 @@ class ScheduleListFilterTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> ScheduleListFilter.fromQuery(
-                        null, null, null, null, "22-12-2026", null, null, null, null, null, null));
+                        null, null, null, null, "2026/12/22", null, null, null, null, null, null));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> ScheduleListFilter.fromQuery(
