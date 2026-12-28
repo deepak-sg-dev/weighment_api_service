@@ -24,6 +24,7 @@ public interface FarmerReportRepository
                 ELSE blo.CUS_NAME
             END AS "customer",
             COALESCE(dev.EMP_NAME, TO_CHAR(blo.MOBILEUSEREMPID)) AS "supervisor",
+            TO_CHAR(wm.SCHEDULE_NO) AS "scheduleNo",
             TO_CHAR(wm.REF_ID) AS "dcNo",
             TO_CHAR(wm.DC_DATE, 'DD/MM/YYYY') AS "startDate",
             TO_CHAR(wm.WM_START_TIME, 'HH24:MI:SS') AS "startTime",
@@ -76,6 +77,7 @@ public interface FarmerReportRepository
                 ELSE blo.CUS_NAME
             END AS "customer",
             COALESCE(dev.EMP_NAME, TO_CHAR(blo.MOBILEUSEREMPID)) AS "supervisor",
+            TO_CHAR(wm.SCHEDULE_NO) AS "scheduleNo",
             TO_CHAR(wm.REF_ID) AS "dcNo",
             TO_CHAR(wm.DC_DATE, 'DD/MM/YYYY') AS "startDate",
             TO_CHAR(wm.WM_START_TIME, 'HH24:MI:SS') AS "startTime",

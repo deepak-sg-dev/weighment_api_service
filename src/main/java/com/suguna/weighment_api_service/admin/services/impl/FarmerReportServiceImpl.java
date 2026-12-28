@@ -157,11 +157,11 @@ public class FarmerReportServiceImpl implements FarmerReportService {
 
             rowIdx++;
 
-            // Table Headers
+            // Table Headers (Err Count removed)
             String[] headers = {
-                    "Site", "Customer", "Supervisor", "DC No", "Start Date",
+                    "Site", "Customer", "Supervisor", "Schedule No", "DC No", "Start Date",
                     "Start Time", "End Time", "Vehicle No", "Weight (Kgs)",
-                    "Birds", "Avg Weight", "Err Count", "Sch Date"
+                    "Birds", "Avg Weight", "Sch Date"
             };
 
             Row headerRow = sheet.createRow(rowIdx++);
@@ -177,33 +177,33 @@ public class FarmerReportServiceImpl implements FarmerReportService {
                 row.createCell(0).setCellValue(d.getSite() != null ? d.getSite() : "");
                 row.createCell(1).setCellValue(d.getCustomer() != null ? d.getCustomer() : "");
                 row.createCell(2).setCellValue(d.getSupervisor() != null ? d.getSupervisor() : "");
-                row.createCell(3).setCellValue(d.getDcNo() != null ? d.getDcNo() : "");
-                row.createCell(4).setCellValue(d.getStartDate() != null ? d.getStartDate() : "");
-                row.createCell(5).setCellValue(d.getStartTime() != null ? d.getStartTime() : "");
-                row.createCell(6).setCellValue(d.getEndTime() != null ? d.getEndTime() : "");
-                row.createCell(7).setCellValue(d.getVehicleNo() != null ? d.getVehicleNo() : "");
-                row.createCell(8).setCellValue(d.getWeight() != null ? d.getWeight().doubleValue() : 0.0);
-                row.createCell(9).setCellValue(d.getBirds() != null ? d.getBirds() : 0);
-                row.createCell(10).setCellValue(d.getAvgWeight() != null ? d.getAvgWeight().doubleValue() : 0.0);
-                row.createCell(11).setCellValue(d.getErrCount() != null ? d.getErrCount() : 0);
+                row.createCell(3).setCellValue(d.getScheduleNo() != null ? d.getScheduleNo() : "");
+                row.createCell(4).setCellValue(d.getDcNo() != null ? d.getDcNo() : "");
+                row.createCell(5).setCellValue(d.getStartDate() != null ? d.getStartDate() : "");
+                row.createCell(6).setCellValue(d.getStartTime() != null ? d.getStartTime() : "");
+                row.createCell(7).setCellValue(d.getEndTime() != null ? d.getEndTime() : "");
+                row.createCell(8).setCellValue(d.getVehicleNo() != null ? d.getVehicleNo() : "");
+                row.createCell(9).setCellValue(d.getWeight() != null ? d.getWeight().doubleValue() : 0.0);
+                row.createCell(10).setCellValue(d.getBirds() != null ? d.getBirds() : 0);
+                row.createCell(11).setCellValue(d.getAvgWeight() != null ? d.getAvgWeight().doubleValue() : 0.0);
                 row.createCell(12).setCellValue(d.getSchDate() != null ? d.getSchDate() : "");
             }
 
             // Totals Row
             Row totalRow = sheet.createRow(rowIdx++);
-            org.apache.poi.ss.usermodel.Cell totalLbl = totalRow.createCell(7);
+            org.apache.poi.ss.usermodel.Cell totalLbl = totalRow.createCell(8);
             totalLbl.setCellValue("TOTAL");
             totalLbl.setCellStyle(boldStyle);
 
-            org.apache.poi.ss.usermodel.Cell totalWtCell = totalRow.createCell(8);
+            org.apache.poi.ss.usermodel.Cell totalWtCell = totalRow.createCell(9);
             totalWtCell.setCellValue(totalWeight.doubleValue());
             totalWtCell.setCellStyle(boldStyle);
 
-            org.apache.poi.ss.usermodel.Cell totalBirdsCell = totalRow.createCell(9);
+            org.apache.poi.ss.usermodel.Cell totalBirdsCell = totalRow.createCell(10);
             totalBirdsCell.setCellValue(totalBirds);
             totalBirdsCell.setCellStyle(boldStyle);
 
-            org.apache.poi.ss.usermodel.Cell avgWtCell = totalRow.createCell(10);
+            org.apache.poi.ss.usermodel.Cell avgWtCell = totalRow.createCell(11);
             avgWtCell.setCellValue(overallAvgWeight.doubleValue());
             avgWtCell.setCellStyle(boldStyle);
 
@@ -255,16 +255,32 @@ public class FarmerReportServiceImpl implements FarmerReportService {
                     ? totalWeight.divide(BigDecimal.valueOf(totalBirds), 2, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO;
 
+            // 13 columns (Err Cnt removed, freed width added to Customer & Supervisor)
             PdfPTable table = new PdfPTable(13);
             table.setWidthPercentage(100);
             table.setHeaderRows(1);
             table.setSplitRows(false);
-            table.setWidths(new float[]{1.6f, 8.2f, 5.6f, 1.7f, 2.0f, 1.3f, 1.3f, 2.3f, 1.6f, 1.3f, 1.5f, 1.2f, 1.8f});
+            table.setWidths(new float[]{
+                    1.6f, // Site
+                    6.6f, // Customer
+                    4.7f, // Supervisor
+                    2.0f, // Schedule No
+                    1.7f, // DC No
+                    2.1f, // Start Date
+                    1.9f, // Start Time
+                    1.9f, // End Time
+                    2.3f, // Vehicle No
+                    1.6f, // Weight
+                    1.3f, // Birds
+                    1.5f, // Avg Wt
+                    2.1f  // Sch Date
+            });
 
             // Table Headers
             table.addCell(PdfTableUtil.headerCellLeft("Site"));
             table.addCell(PdfTableUtil.headerCellLeft("Customer"));
             table.addCell(PdfTableUtil.headerCellLeft("Supervisor"));
+            table.addCell(PdfTableUtil.headerCellLeft("Schedule No"));
             table.addCell(PdfTableUtil.headerCellLeft("DC No"));
             table.addCell(PdfTableUtil.headerCellLeft("Start Date"));
             table.addCell(PdfTableUtil.headerCellLeft("Start Time"));
@@ -273,7 +289,6 @@ public class FarmerReportServiceImpl implements FarmerReportService {
             table.addCell(PdfTableUtil.headerCellRight("Weight"));
             table.addCell(PdfTableUtil.headerCellRight("Birds"));
             table.addCell(PdfTableUtil.headerCellRight("Avg Wt"));
-            table.addCell(PdfTableUtil.headerCellRight("Err Cnt"));
             table.addCell(PdfTableUtil.headerCellLeft("Sch Date"));
 
             // Data Rows
@@ -284,6 +299,7 @@ public class FarmerReportServiceImpl implements FarmerReportService {
                 table.addCell(PdfTableUtil.dataCell(d.getSite(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getCustomer(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getSupervisor(), bg));
+                table.addCell(PdfTableUtil.dataCell(d.getScheduleNo(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getDcNo(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getStartDate(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getStartTime(), bg));
@@ -292,26 +308,23 @@ public class FarmerReportServiceImpl implements FarmerReportService {
                 table.addCell(PdfTableUtil.dataCellRight(d.getWeight(), bg));
                 table.addCell(PdfTableUtil.dataCellRight(d.getBirds(), bg));
                 table.addCell(PdfTableUtil.dataCellRight(d.getAvgWeight(), bg));
-                table.addCell(PdfTableUtil.dataCellRight(d.getErrCount(), bg));
                 table.addCell(PdfTableUtil.dataCell(d.getSchDate(), bg));
 
                 index++;
             }
 
-            // Totals Row
+            // Totals Row (1 trailing spacer column for Sch Date)
             Color totalBg = new Color(220, 230, 241);
 
             PdfPCell totalLabel = PdfTableUtil.dataCellBold("TOTAL", totalBg, Element.ALIGN_RIGHT);
-            totalLabel.setColspan(8);
+            totalLabel.setColspan(9);
             table.addCell(totalLabel);
 
             table.addCell(PdfTableUtil.dataCellBold(totalWeight, totalBg, Element.ALIGN_RIGHT));
             table.addCell(PdfTableUtil.dataCellBold(totalBirds, totalBg, Element.ALIGN_RIGHT));
             table.addCell(PdfTableUtil.dataCellBold(overallAvgWeight, totalBg, Element.ALIGN_RIGHT));
 
-            PdfPCell endSpacer = PdfTableUtil.dataCell("", totalBg);
-            endSpacer.setColspan(2);
-            table.addCell(endSpacer);
+            table.addCell(PdfTableUtil.dataCell("", totalBg));
 
             document.add(table);
             document.close();
@@ -336,6 +349,7 @@ public class FarmerReportServiceImpl implements FarmerReportService {
                 .site(proj.getSite())
                 .customer(proj.getCustomer())
                 .supervisor(proj.getSupervisor())
+                .scheduleNo(proj.getScheduleNo())
                 .dcNo(proj.getDcNo())
                 .startDate(proj.getStartDate())
                 .startTime(proj.getStartTime())
@@ -344,7 +358,6 @@ public class FarmerReportServiceImpl implements FarmerReportService {
                 .weight(proj.getWeight())
                 .birds(proj.getBirds())
                 .avgWeight(proj.getAvgWeight())
-                .errCount(proj.getErrCount())
                 .schDate(proj.getSchDate())
                 .build();
     }
