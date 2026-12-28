@@ -97,10 +97,10 @@ public class DeliveryWeighmentService {
         validateRetailSaleType(request);
         String normalizedScheduleId = ScheduleIdSupport.normalize(request.getScheduleId());
         validateWeighmentEntries(normalizedScheduleId, request.getWeighmentEntries());
-        validateShopValidation(normalizedScheduleId, request);
+        LiftingSchedule lifting = scheduleAccessService.requireLiftingForAction(supervisor, normalizedScheduleId);
+        validateShopValidation(lifting, request);
         validatePayment(request.getPayment());
 
-        LiftingSchedule lifting = scheduleAccessService.requireLiftingForAction(supervisor, normalizedScheduleId);
         ensureLiftingCompleted(lifting);
         String supervisorCode =
                 lifting.getSupervisorId() != null && !lifting.getSupervisorId().isBlank()
@@ -244,18 +244,18 @@ public class DeliveryWeighmentService {
         }
     }
 
-    private void validateShopValidation(String scheduleId, SubmitDeliveryWeighmentRequest request) {
+    private void validateShopValidation(LiftingSchedule lifting, SubmitDeliveryWeighmentRequest request) {
         var shop = request.getShopValidation();
         if (shop == null) {
             throw new BusinessValidationException(
                     ErrorCodes.VALIDATION_PENDING, "Shop validation evidence is required");
         }
-        if (scheduleWorkflowService.isDeliveryStepEnabled(scheduleId, WeighmentWorkflowStep.OTP_VALIDATION)
+        if (scheduleWorkflowService.isDeliveryStepEnabled(lifting, WeighmentWorkflowStep.OTP_VALIDATION)
                 && !Boolean.TRUE.equals(shop.getVerified())) {
             throw new BusinessValidationException(
                     ErrorCodes.VALIDATION_PENDING, "Shop OTP/QR verification must be completed before submission");
         }
-        if (scheduleWorkflowService.isDeliveryStepEnabled(scheduleId, WeighmentWorkflowStep.GEOFENCING)
+        if (scheduleWorkflowService.isDeliveryStepEnabled(lifting, WeighmentWorkflowStep.GEOFENCING)
                 && !Boolean.TRUE.equals(shop.getWithinGeofence())) {
             throw new BusinessValidationException(
                     ErrorCodes.BUSINESS_VALIDATION_FAILED, "Geofence validation failed");

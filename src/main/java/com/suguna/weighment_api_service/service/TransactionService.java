@@ -95,8 +95,8 @@ public class TransactionService {
 
         validateWeighmentEntries(scheduleId, request.getWeighmentEntries());
         String submissionSaleType = resolveSubmissionSaleType(schedule, request);
-        validateSubmissionEvidence(submissionSaleType, scheduleId, request);
-        validateRetailLiftingFarmMetrics(submissionSaleType, request);
+        validateSubmissionEvidence(submissionSaleType, schedule, request);
+        validateRetailLiftingFarmMetrics(submissionSaleType, schedule, request);
         validateWeighmentTotals(request.getTotals());
 
         String transactionKey = WeighmentSubmitKeys.transactionKey(scheduleId);
@@ -226,18 +226,19 @@ public class TransactionService {
     }
 
     private void validateSubmissionEvidence(
-            String saleType, String scheduleId, SubmitCompletedWeighmentRequest request) {
+            String saleType, LiftingSchedule schedule, SubmitCompletedWeighmentRequest request) {
         SubmitCompletedWeighmentRequest.FarmValidation farm = request.getFarmValidation();
         if (farm == null) {
             throw new BusinessValidationException(
                     ErrorCodes.VALIDATION_PENDING, "Farm validation evidence is required");
         }
-        if (scheduleWorkflowService.isLiftingStepEnabled(saleType, scheduleId, WeighmentWorkflowStep.OTP_VERIFICATION)
+        if (scheduleWorkflowService.isFarmerOtpRequired(
+                        saleType, scheduleWorkflowService.loadEffectiveConfig(schedule, saleType))
                 && !Boolean.TRUE.equals(farm.getFarmerOtpVerified())) {
             throw new BusinessValidationException(
                     ErrorCodes.VALIDATION_PENDING, "Farmer OTP verification must be completed before submission");
         }
-        if (scheduleWorkflowService.isLiftingStepEnabled(saleType, scheduleId, WeighmentWorkflowStep.GEOFENCING)
+        if (scheduleWorkflowService.isLiftingStepEnabled(schedule, saleType, WeighmentWorkflowStep.GEOFENCING)
                 && !Boolean.TRUE.equals(farm.getGeofencePassed())) {
             throw new BusinessValidationException(
                     ErrorCodes.BUSINESS_VALIDATION_FAILED, "Geofence validation failed");
@@ -259,8 +260,13 @@ public class TransactionService {
     /**
      * RETAIL lifting submissions must include healthy bird count and feed stock (amount + unit). Wholesale may omit.
      */
-    private void validateRetailLiftingFarmMetrics(String saleType, SubmitCompletedWeighmentRequest request) {
+    private void validateRetailLiftingFarmMetrics(
+            String saleType, LiftingSchedule schedule, SubmitCompletedWeighmentRequest request) {
         if (saleType == null || !"RETAIL".equalsIgnoreCase(saleType.trim())) {
+            return;
+        }
+        if (!scheduleWorkflowService.isFarmStockCaptureRequired(
+                saleType, scheduleWorkflowService.loadEffectiveConfig(schedule, saleType))) {
             return;
         }
         if (request.getHealthyBirdsCount() == null) {

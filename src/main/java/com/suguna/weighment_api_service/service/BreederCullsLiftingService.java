@@ -6,6 +6,7 @@ import com.suguna.weighment_api_service.config.OracleErpProperties;
 import com.suguna.weighment_api_service.constants.ErrorCode;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.constants.ScheduleStatus;
+import com.suguna.weighment_api_service.constants.WeighmentWorkflowStep;
 import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.dto.common.WeighmentImageUploadResponse;
 import com.suguna.weighment_api_service.dto.common.WeighmentImageUploadResponse.UploadedImage;
@@ -80,6 +81,7 @@ public class BreederCullsLiftingService {
     private final OtpResendTracker otpResendTracker;
     private final ApiV2Properties apiV2Properties;
     private final OracleErpProperties erpProperties;
+    private final ScheduleWorkflowService scheduleWorkflowService;
 
     public BreederCullsLiftingService(
             BreederCullsScheduleService scheduleService,
@@ -92,7 +94,8 @@ public class BreederCullsLiftingService {
             WeighmentImageRefRepository weighmentImageRefRepository,
             OtpResendTracker otpResendTracker,
             ApiV2Properties apiV2Properties,
-            OracleErpProperties erpProperties) {
+            OracleErpProperties erpProperties,
+            ScheduleWorkflowService scheduleWorkflowService) {
         this.scheduleService = scheduleService;
         this.sqlClient = sqlClient;
         this.transactionRepository = transactionRepository;
@@ -104,6 +107,7 @@ public class BreederCullsLiftingService {
         this.otpResendTracker = otpResendTracker;
         this.apiV2Properties = apiV2Properties;
         this.erpProperties = erpProperties;
+        this.scheduleWorkflowService = scheduleWorkflowService;
     }
 
     public ScheduleActionResponse markDownloaded(
@@ -136,16 +140,24 @@ public class BreederCullsLiftingService {
 
     public ScheduleOtpStatusResponse getOtpStatus(AuthenticatedSupervisor supervisor, String scheduleId) {
         BreederCullsScheduleService.rejectDriver(supervisor);
-        scheduleService.requireAction(supervisor, scheduleId);
+        LiftingSchedule schedule = scheduleService.requireAction(supervisor, scheduleId);
         ScheduleOtpRow row = requireOtpRow(supervisor, scheduleId);
+        var config = scheduleWorkflowService.loadEffectiveConfig(schedule, BreederCullsConstants.SALE_TYPE);
+        boolean farmerOtpRequired =
+                scheduleWorkflowService.isFarmerOtpRequired(BreederCullsConstants.SALE_TYPE, config);
+        boolean traderOtpRequired =
+                scheduleWorkflowService.isTraderOtpRequired(BreederCullsConstants.SALE_TYPE, config);
         return ScheduleOtpStatusResponse.builder()
                 .success(true)
                 .scheduleId(ScheduleIdSupport.normalize(scheduleId))
                 .farmer(PartyOtpStatusDto.builder()
-                        .required(false)
+                        .required(farmerOtpRequired && row.isFarmerOtpRequired())
                         .mobile(row.farmerMobile())
                         .build())
-                .trader(PartyOtpStatusDto.builder().required(false).mobile(null).build())
+                .trader(PartyOtpStatusDto.builder()
+                        .required(traderOtpRequired && row.isTraderOtpRequired())
+                        .mobile(null)
+                        .build())
                 .build();
     }
 
@@ -153,10 +165,22 @@ public class BreederCullsLiftingService {
             AuthenticatedSupervisor supervisor, String scheduleId, VerifyPartyOtpRequest request) {
         BreederCullsScheduleService.rejectDriver(supervisor);
         validateDevice(supervisor, request.getDeviceId());
-        scheduleService.requireAction(supervisor, scheduleId);
+        LiftingSchedule schedule = scheduleService.requireAction(supervisor, scheduleId);
         PartyType partyType = request.getPartyType();
         if (partyType == PartyType.CUSTOMER) {
             throw new BadRequestException("CUSTOMER OTP is not used for breeder culls lifting");
+        }
+        var config = scheduleWorkflowService.loadEffectiveConfig(schedule, BreederCullsConstants.SALE_TYPE);
+        boolean partyOtpRequired = partyType == PartyType.TRADER
+                ? scheduleWorkflowService.isTraderOtpRequired(BreederCullsConstants.SALE_TYPE, config)
+                : scheduleWorkflowService.isFarmerOtpRequired(BreederCullsConstants.SALE_TYPE, config);
+        if (!partyOtpRequired) {
+            return VerifyPartyOtpResponse.builder()
+                    .success(true)
+                    .scheduleId(ScheduleIdSupport.normalize(scheduleId))
+                    .partyType(partyType)
+                    .message(partyType.name().toLowerCase(Locale.ROOT) + " OTP is not required")
+                    .build();
         }
         ScheduleOtpRow row = requireOtpRow(supervisor, scheduleId);
         boolean configured = partyType == PartyType.FARMER ? row.isFarmerOtpRequired() : row.isTraderOtpRequired();
@@ -338,6 +362,19 @@ public class BreederCullsLiftingService {
         validateTotals(request.getTotals());
         if (request.getFarmValidation() == null) {
             throw new BusinessValidationException(ErrorCodes.VALIDATION_PENDING, "Farm validation evidence is required");
+        }
+        if (scheduleWorkflowService.isFarmerOtpRequired(
+                        BreederCullsConstants.SALE_TYPE,
+                        scheduleWorkflowService.loadEffectiveConfig(schedule, BreederCullsConstants.SALE_TYPE))
+                && !Boolean.TRUE.equals(request.getFarmValidation().getFarmerOtpVerified())) {
+            throw new BusinessValidationException(
+                    ErrorCodes.VALIDATION_PENDING, "Farmer OTP verification must be completed before submission");
+        }
+        if (scheduleWorkflowService.isLiftingStepEnabled(
+                        schedule, BreederCullsConstants.SALE_TYPE, WeighmentWorkflowStep.GEOFENCING)
+                && !Boolean.TRUE.equals(request.getFarmValidation().getGeofencePassed())) {
+            throw new BusinessValidationException(
+                    ErrorCodes.BUSINESS_VALIDATION_FAILED, "Geofence validation failed");
         }
         if (request.getSaleType() == null || request.getSaleType().isBlank()) {
             request.setSaleType(BreederCullsConstants.SALE_TYPE);

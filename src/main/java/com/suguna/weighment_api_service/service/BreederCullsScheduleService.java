@@ -34,18 +34,21 @@ public class BreederCullsScheduleService {
     private final OracleErpProperties erpProperties;
     private final BreederCullsDcService breederCullsDcService;
     private final SupervisorModulePermissionService supervisorModulePermissionService;
+    private final ScheduleWorkflowService scheduleWorkflowService;
 
     public BreederCullsScheduleService(
             BreederCullsScheduleSqlClient sqlClient,
             AdminCfgSqlClient adminCfgSqlClient,
             OracleErpProperties erpProperties,
             BreederCullsDcService breederCullsDcService,
-            SupervisorModulePermissionService supervisorModulePermissionService) {
+            SupervisorModulePermissionService supervisorModulePermissionService,
+            ScheduleWorkflowService scheduleWorkflowService) {
         this.sqlClient = sqlClient;
         this.adminCfgSqlClient = adminCfgSqlClient;
         this.erpProperties = erpProperties;
         this.breederCullsDcService = breederCullsDcService;
         this.supervisorModulePermissionService = supervisorModulePermissionService;
+        this.scheduleWorkflowService = scheduleWorkflowService;
     }
 
     public ScheduleListResponse listSchedules(
@@ -99,7 +102,18 @@ public class BreederCullsScheduleService {
         ScheduleOtpSqlClient.ScheduleOtpRow otpRow = sqlClient
                 .findOtpContext(supervisor.getSupervisor().getCode(), schedule.getScheduleId())
                 .orElse(null);
-        var detail = BreederCullsScheduleMapper.toDetail(schedule, supervisor.getSupervisor(), otpRow);
+        var workflow = scheduleWorkflowService.resolveForBreeder(schedule, adminConfig);
+        boolean farmerOtpRequired = scheduleWorkflowService.isFarmerOtpRequired(
+                BreederCullsConstants.SALE_TYPE, adminConfig);
+        boolean traderOtpRequired = scheduleWorkflowService.isTraderOtpRequired(
+                BreederCullsConstants.SALE_TYPE, adminConfig);
+        var detail = BreederCullsScheduleMapper.toDetail(
+                schedule,
+                supervisor.getSupervisor(),
+                otpRow,
+                workflow,
+                farmerOtpRequired,
+                traderOtpRequired);
         if (adminConfig != null && detail.getRules() != null) {
             detail.getRules().setConfig(adminConfig);
         }
@@ -129,10 +143,8 @@ public class BreederCullsScheduleService {
     }
 
     private ScheduleAdminConfigDto applyAdminConfig(LiftingSchedule schedule) {
-        ScheduleAdminConfigDto config = adminCfgSqlClient
-                .findEffective(BreederCullsConstants.APPLICATION, schedule.getBranchId())
-                .or(() -> adminCfgSqlClient.findEffective(erpProperties.getApplicationCode(), schedule.getBranchId()))
-                .orElse(null);
+        ScheduleAdminConfigDto config =
+                scheduleWorkflowService.loadEffectiveConfig(schedule, BreederCullsConstants.SALE_TYPE);
         if (config != null && config.getGpsVarianceLimit() != null) {
             schedule.setGeofenceRadiusMeters(config.getGpsVarianceLimit().intValue());
         }

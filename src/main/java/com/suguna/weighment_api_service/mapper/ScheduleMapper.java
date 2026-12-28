@@ -15,9 +15,7 @@ import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDeliveryD
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDetailDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleFarmSummaryDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleOrderDto;
-import com.suguna.weighment_api_service.constants.WeighmentWorkflowStep;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleOtpDetailDto;
-import com.suguna.weighment_api_service.service.ScheduleWorkflowService;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleRulesDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.PartyOtpDetailDto;
 import com.suguna.weighment_api_service.integration.oracle.ScheduleOtpSqlClient;
@@ -140,33 +138,23 @@ public final class ScheduleMapper {
     }
 
     public static ScheduleOtpDetailDto toOtpDetail(
-            ScheduleOtpSqlClient.ScheduleOtpRow row,
-            LiftingSchedule schedule,
-            String saleType,
-            ScheduleWorkflowService workflowService) {
-        ScheduleOtpDetailDto otp = emptyOtpDetail(schedule, saleType, workflowService);
+            ScheduleOtpSqlClient.ScheduleOtpRow row, boolean farmerOtpRequired, boolean traderOtpRequired) {
+        ScheduleOtpDetailDto otp = emptyOtpDetail();
         PartyOtpDetailDto farmer = otp.getFarmer();
-        farmer.setRequired(
-                workflowService.isLiftingStepEnabled(saleType, schedule.getScheduleId(), WeighmentWorkflowStep.OTP_VERIFICATION)
-                        && row.isFarmerOtpRequired());
+        farmer.setRequired(farmerOtpRequired && row.isFarmerOtpRequired());
         farmer.setMobile(row.farmerMobile());
         farmer.setOtp(row.farmerOtpValue());
 
         PartyOtpDetailDto trader = otp.getTrader();
-        trader.setRequired(
-                workflowService.isLiftingStepEnabled(saleType, schedule.getScheduleId(), WeighmentWorkflowStep.OTP_VERIFICATION)
-                        && row.isTraderOtpRequired());
+        trader.setRequired(traderOtpRequired && row.isTraderOtpRequired());
         trader.setMobile(null);
         trader.setOtp(row.traderOtpValue());
         return otp;
     }
 
-    public static ScheduleOtpDetailDto emptyOtpDetail(
-            LiftingSchedule schedule, String saleType, ScheduleWorkflowService workflowService) {
+    public static ScheduleOtpDetailDto emptyOtpDetail() {
         PartyOtpDetailDto farmer = new PartyOtpDetailDto();
-        farmer.setRequired(
-                workflowService.isLiftingStepEnabled(saleType, schedule.getScheduleId(), WeighmentWorkflowStep.OTP_VERIFICATION)
-                        && false);
+        farmer.setRequired(false);
 
         PartyOtpDetailDto trader = new PartyOtpDetailDto();
         trader.setRequired(false);

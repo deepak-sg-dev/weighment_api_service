@@ -171,9 +171,10 @@ public class ScheduleService {
                         ? schedule.getSupervisorId()
                         : supervisor.getSupervisor().getCode();
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
-        ScheduleAdminConfigDto adminConfig = applyAdminConfig(schedule);
+        ScheduleAdminConfigDto adminConfig = applyAdminConfig(schedule, saleType);
         CompletableFuture<List<ScheduleDeliveryDto>> deliveriesF = CompletableFuture.supplyAsync(
-                () -> retailEnrichmentService.loadDetailDeliveries(liftingSupervisor, schedule), DETAIL_IO);
+                () -> retailEnrichmentService.loadDetailDeliveries(liftingSupervisor, schedule, adminConfig),
+                DETAIL_IO);
         CompletableFuture<Optional<ScheduleOtpSqlClient.ScheduleOtpRow>> otpF = CompletableFuture.supplyAsync(
                 () -> scheduleOtpSqlClient.findOtpContext(liftingSupervisor, schedule.getScheduleId()),
                 DETAIL_IO);
@@ -187,15 +188,17 @@ public class ScheduleService {
         if (adminConfig != null) {
             detail.getRules().setConfig(adminConfig);
         }
+        var workflow = supervisor.isDriver()
+                ? scheduleWorkflowService.resolveForDriver(adminConfig)
+                : scheduleWorkflowService.resolveForSaleType(saleType, schedule, adminConfig);
+        boolean farmerOtpRequired = scheduleWorkflowService.isFarmerOtpRequired(saleType, adminConfig);
+        boolean traderOtpRequired = scheduleWorkflowService.isTraderOtpRequired(saleType, adminConfig);
         join(otpF).ifPresent(row -> detail.setOtp(
-                ScheduleMapper.toOtpDetail(row, schedule, saleType, scheduleWorkflowService)));
+                ScheduleMapper.toOtpDetail(row, farmerOtpRequired, traderOtpRequired)));
         if (detail.getOtp() == null && "RETAIL".equals(saleType)) {
-            detail.setOtp(ScheduleMapper.emptyOtpDetail(schedule, saleType, scheduleWorkflowService));
+            detail.setOtp(ScheduleMapper.emptyOtpDetail());
         }
-        detail.setWorkflow(
-                supervisor.isDriver()
-                        ? scheduleWorkflowService.resolveForDriver()
-                        : scheduleWorkflowService.resolveForSaleType(saleType));
+        detail.setWorkflow(workflow);
         detail.setDc(join(dcF));
         return ScheduleDetailResponse.success(detail);
     }
@@ -248,10 +251,8 @@ public class ScheduleService {
      * uses {@link #DEFAULT_WEIGHT_TOLERANCE_PERCENT}. Lifting {@code TOLERANCEPERCENT} and
      * {@code AVG_WT_LOW} / {@code AVG_WT_HIGH} are not used.
      */
-    private ScheduleAdminConfigDto applyAdminConfig(LiftingSchedule schedule) {
-        ScheduleAdminConfigDto config = adminCfgSqlClient
-                .findEffective(erpProperties.getApplicationCode(), schedule.getBranchId())
-                .orElse(null);
+    private ScheduleAdminConfigDto applyAdminConfig(LiftingSchedule schedule, String saleType) {
+        ScheduleAdminConfigDto config = scheduleWorkflowService.loadEffectiveConfig(schedule, saleType);
         if (config != null && config.getGpsVarianceLimit() != null) {
             schedule.setGeofenceRadiusMeters(config.getGpsVarianceLimit().intValue());
         }

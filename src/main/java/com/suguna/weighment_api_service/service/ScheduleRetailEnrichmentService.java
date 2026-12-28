@@ -7,9 +7,9 @@ import com.suguna.weighment_api_service.dto.weighment.schedule.PartyOtpDetailDto
 import com.suguna.weighment_api_service.integration.oracle.RetailRetailerOtpResolution;
 import com.suguna.weighment_api_service.integration.oracle.RetailRetailerOtpSupport;
 import com.suguna.weighment_api_service.domain.LiftingSchedule;
-import com.suguna.weighment_api_service.domain.RetailScheduleContext;
 import com.suguna.weighment_api_service.dto.retail.RetailDeliveryOrderSummaryDto;
 import com.suguna.weighment_api_service.dto.retail.RetailLocationDto;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleAdminConfigDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDeliveryDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleOrderDto;
 import com.suguna.weighment_api_service.repository.RetailDeliveryRepository;
@@ -93,9 +93,14 @@ public class ScheduleRetailEnrichmentService {
     }
 
     public List<ScheduleDeliveryDto> loadDetailDeliveries(String supervisorCode, LiftingSchedule schedule) {
+        return loadDetailDeliveries(supervisorCode, schedule, null);
+    }
+
+    public List<ScheduleDeliveryDto> loadDetailDeliveries(
+            String supervisorCode, LiftingSchedule schedule, ScheduleAdminConfigDto adminConfig) {
         List<RetailRow> rows = loadRetailRows(supervisorCode, schedule);
         return IntStream.range(0, rows.size())
-                .mapToObj(i -> toDeliveryDto(schedule, rows.get(i), i + 1))
+                .mapToObj(i -> toDeliveryDto(schedule, rows.get(i), i + 1, adminConfig))
                 .toList();
     }
 
@@ -107,7 +112,7 @@ public class ScheduleRetailEnrichmentService {
         RetailScheduleContext context = retailContextFromListRow(schedule, supervisorCode);
         return retailDeliveryRepository
                 .findDeliveryOrderForSchedule(context, orderId)
-                .map(order -> toDeliveryDto(schedule, new RetailRow(order, locationFromSummary(order)), 1))
+                .map(order -> toDeliveryDto(schedule, new RetailRow(order, locationFromSummary(order)), 1, null))
                 .orElse(null);
     }
 
@@ -202,7 +207,8 @@ public class ScheduleRetailEnrichmentService {
         return dto;
     }
 
-    private ScheduleDeliveryDto toDeliveryDto(LiftingSchedule schedule, RetailRow row, int sequence) {
+    private ScheduleDeliveryDto toDeliveryDto(
+            LiftingSchedule schedule, RetailRow row, int sequence, ScheduleAdminConfigDto adminConfig) {
         RetailDeliveryOrderSummaryDto order = row.order();
         String dropPointName = order.getRetailerName() == null ? order.getRetailerId() : order.getRetailerName();
         ScheduleDeliveryDto dto = new ScheduleDeliveryDto();
@@ -226,14 +232,18 @@ public class ScheduleRetailEnrichmentService {
         dto.setStatus(deliveryStatus);
         dto.setDeliveryStatus(deliveryStatus);
         dto.setDeliveryStartedAt(order.getDeliveryStartedAt());
-        dto.setCustomerOtp(buildCustomerOtp(schedule, order));
+        dto.setCustomerOtp(buildCustomerOtp(schedule, order, adminConfig));
         return dto;
     }
 
     private PartyOtpDetailDto buildCustomerOtp(
-            LiftingSchedule schedule, RetailDeliveryOrderSummaryDto order) {
-        boolean required = scheduleWorkflowService.isDeliveryStepEnabled(
-                schedule.getScheduleId(), WeighmentWorkflowStep.OTP_VALIDATION);
+            LiftingSchedule schedule, RetailDeliveryOrderSummaryDto order, ScheduleAdminConfigDto adminConfig) {
+        ScheduleAdminConfigDto config = adminConfig != null
+                ? adminConfig
+                : scheduleWorkflowService.loadEffectiveConfig(schedule, "RETAIL");
+        boolean required = ScheduleWorkflowService.isEnabled(
+                scheduleWorkflowService.resolveForSaleType("RETAIL", schedule, config).getDelivery(),
+                WeighmentWorkflowStep.OTP_VALIDATION);
         PartyOtpDetailDto otp = new PartyOtpDetailDto();
         otp.setRequired(required);
         if (!otp.isRequired()) {

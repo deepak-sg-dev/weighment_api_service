@@ -49,6 +49,16 @@ public final class BreederCullsScheduleMapper {
             LiftingSchedule schedule,
             SupervisorProfile supervisor,
             ScheduleOtpSqlClient.ScheduleOtpRow otpRow) {
+        return toDetail(schedule, supervisor, otpRow, optionalLiftingWorkflow(schedule), false, false);
+    }
+
+    public static ScheduleDetailDto toDetail(
+            LiftingSchedule schedule,
+            SupervisorProfile supervisor,
+            ScheduleOtpSqlClient.ScheduleOtpRow otpRow,
+            ScheduleWorkflowDto workflow,
+            boolean farmerOtpRequired,
+            boolean traderOtpRequired) {
         ScheduleVehicleDto vehicle = new ScheduleVehicleDto();
         vehicle.setNumber(schedule.getVehicleNumber());
         vehicle.setDriverName(schedule.getDriverName());
@@ -105,8 +115,8 @@ public final class BreederCullsScheduleMapper {
         detail.setCustomer(ScheduleMapper.toCustomer(schedule));
         detail.setRules(rules);
         detail.setDeliveries(List.of());
-        detail.setOtp(toOtp(otpRow));
-        detail.setWorkflow(optionalLiftingWorkflow(schedule));
+        detail.setOtp(toOtp(otpRow, farmerOtpRequired, traderOtpRequired));
+        detail.setWorkflow(workflow != null ? workflow : optionalLiftingWorkflow(schedule));
         return detail;
     }
 
@@ -131,11 +141,12 @@ public final class BreederCullsScheduleMapper {
                 .build();
     }
 
-    private static ScheduleOtpDetailDto toOtp(ScheduleOtpSqlClient.ScheduleOtpRow row) {
+    private static ScheduleOtpDetailDto toOtp(
+            ScheduleOtpSqlClient.ScheduleOtpRow row, boolean farmerOtpRequired, boolean traderOtpRequired) {
         PartyOtpDetailDto farmer = new PartyOtpDetailDto();
-        farmer.setRequired(false);
+        farmer.setRequired(farmerOtpRequired && row != null && row.isFarmerOtpRequired());
         PartyOtpDetailDto trader = new PartyOtpDetailDto();
-        trader.setRequired(false);
+        trader.setRequired(traderOtpRequired && row != null && row.isTraderOtpRequired());
         if (row != null) {
             farmer.setMobile(blankToNull(row.farmerMobile()));
             farmer.setOtp(row.farmerOtpValue());

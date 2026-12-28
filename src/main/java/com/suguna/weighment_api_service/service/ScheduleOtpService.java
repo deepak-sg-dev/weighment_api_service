@@ -4,7 +4,9 @@ import com.suguna.weighment_api_service.config.ApiV2Properties;
 import com.suguna.weighment_api_service.constants.ErrorCode;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.constants.WeighmentWorkflowStep;
+import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.domain.RetailScheduleContext;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleAdminConfigDto;
 import com.suguna.weighment_api_service.dto.weighment.otp.PartyOtpStatusDto;
 import com.suguna.weighment_api_service.dto.weighment.otp.PartyType;
 import com.suguna.weighment_api_service.dto.weighment.otp.ResendPartyOtpRequest;
@@ -60,14 +62,17 @@ public class ScheduleOtpService {
     public ScheduleOtpStatusResponse getOtpStatus(AuthenticatedSupervisor supervisor, String scheduleId) {
         ensureScheduleAccessible(supervisor, scheduleId);
         ScheduleOtpRow row = requireOtpRow(supervisor, scheduleId);
+        var lifting = scheduleAccessService.requireLifting(supervisor, scheduleId);
+        String saleType = saleTypeOf(lifting);
+        ScheduleAdminConfigDto config = scheduleWorkflowService.loadEffectiveConfig(lifting, saleType);
 
         PartyOtpStatusDto farmer = PartyOtpStatusDto.builder()
-                .required(row.isFarmerOtpRequired())
+                .required(scheduleWorkflowService.isFarmerOtpRequired(saleType, config) && row.isFarmerOtpRequired())
                 .mobile(row.farmerMobile())
                 .build();
 
         PartyOtpStatusDto trader = PartyOtpStatusDto.builder()
-                .required(row.isTraderOtpRequired())
+                .required(scheduleWorkflowService.isTraderOtpRequired(saleType, config) && row.isTraderOtpRequired())
                 .mobile(null)
                 .build();
 
@@ -89,6 +94,10 @@ public class ScheduleOtpService {
             return verifyCustomerOtp(supervisor, scheduleId, request);
         }
 
+        if (!isPartyOtpEnabled(supervisor, scheduleId, partyType)) {
+            throw new BusinessValidationException(
+                    ErrorCodes.BUSINESS_VALIDATION_FAILED, "OTP verification is disabled for this schedule");
+        }
         ScheduleOtpRow row = requireOtpRow(supervisor, scheduleId);
         boolean verified =
                 switch (partyType) {
@@ -147,7 +156,8 @@ public class ScheduleOtpService {
         if (request.getDeliveryId() == null || request.getDeliveryId().isBlank()) {
             throw new BadRequestException("deliveryId is required for CUSTOMER OTP verify");
         }
-        if (!scheduleWorkflowService.isDeliveryStepEnabled(scheduleId, WeighmentWorkflowStep.OTP_VALIDATION)) {
+        var lifting = scheduleAccessService.requireLifting(supervisor, scheduleId);
+        if (!scheduleWorkflowService.isDeliveryStepEnabled(lifting, WeighmentWorkflowStep.OTP_VALIDATION)) {
             throw new BusinessValidationException(
                     ErrorCodes.BUSINESS_VALIDATION_FAILED, "OTP validation is disabled for this schedule");
         }
@@ -213,6 +223,23 @@ public class ScheduleOtpService {
 
     private void ensureScheduleAccessible(AuthenticatedSupervisor supervisor, String scheduleId) {
         scheduleAccessService.requireLifting(supervisor, scheduleId);
+    }
+
+    private boolean isPartyOtpEnabled(
+            AuthenticatedSupervisor supervisor, String scheduleId, PartyType partyType) {
+        var lifting = scheduleAccessService.requireLifting(supervisor, scheduleId);
+        String saleType = saleTypeOf(lifting);
+        ScheduleAdminConfigDto config = scheduleWorkflowService.loadEffectiveConfig(lifting, saleType);
+        return partyType == PartyType.TRADER
+                ? scheduleWorkflowService.isTraderOtpRequired(saleType, config)
+                : scheduleWorkflowService.isFarmerOtpRequired(saleType, config);
+    }
+
+    private static String saleTypeOf(LiftingSchedule lifting) {
+        return lifting.getOrderSource() != null
+                        && lifting.getOrderSource().trim().equalsIgnoreCase("RETAIL")
+                ? "RETAIL"
+                : "WHOLESALE";
     }
 
     private void validateDevice(AuthenticatedSupervisor supervisor, String deviceId) {

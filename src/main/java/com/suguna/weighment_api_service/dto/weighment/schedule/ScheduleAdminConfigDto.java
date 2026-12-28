@@ -16,7 +16,22 @@ public class ScheduleAdminConfigDto {
     private Boolean enforceToleranceApproval;
     private Boolean gpsMandatory;
     private BigDecimal gpsVarianceLimit;
+    /** Legacy read-only master. Split OTP columns take priority when present. */
     private Boolean otpEnabled;
+    private Boolean farmerOtpEnabled;
+    private Boolean traderOtpEnabled;
+    private Boolean customerOtpEnabled;
+    private Boolean geolocationCaptureRequired;
+    private Boolean farmPhotoRequired;
+    private Boolean shopPhotoRequired;
+    private Boolean farmerSignatureRequired;
+    private Boolean liftingSupervisorSignatureRequired;
+    private Boolean traderSignatureRequired;
+    private Boolean customerSignatureRequired;
+    private Boolean deliverySupervisorSignatureRequired;
+    private Boolean farmStockCaptureRequired;
+    private Boolean shopStockCaptureRequired;
+    private Boolean toleranceCaptureRequired;
     private String operatingStyle;
     private String defaultUnit;
     private Boolean allowLameBirds;

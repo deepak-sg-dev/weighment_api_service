@@ -17,6 +17,26 @@ class AdminCfgSqlClientTest {
         assertTrue(sql.contains("C.REGION_ID IS NULL AND C.BRANCH_ID IS NULL"));
         assertTrue(sql.contains("WEIGHT_TOLERANCE_LIMIT"));
         assertFalse(sql.contains("PASSWORD"));
+        assertFalse(sql.contains("FARMER_OTP"));
+    }
+
+    @Test
+    void splitSqlReadsNewWorkflowColumns() {
+        String sql = AdminCfgSqlClient.EFFECTIVE_SQL_WITH_SPLIT.replaceAll("\\s+", " ").toUpperCase();
+        assertTrue(sql.contains("C.FARMER_OTP"));
+        assertTrue(sql.contains("C.TRADER_OTP"));
+        assertTrue(sql.contains("C.CUST_OTP"));
+        assertTrue(sql.contains("C.GEO_CAPTURE"));
+        assertTrue(sql.contains("C.FARM_PHOTO"));
+        assertTrue(sql.contains("C.SHOP_PHOTO"));
+        assertTrue(sql.contains("C.FARMER_SIGN"));
+        assertTrue(sql.contains("C.LIFT_SUP_SIGN"));
+        assertTrue(sql.contains("C.TRADER_SIGN"));
+        assertTrue(sql.contains("C.CUST_SIGN"));
+        assertTrue(sql.contains("C.DLV_SUP_SIGN"));
+        assertTrue(sql.contains("C.FARM_STOCK"));
+        assertTrue(sql.contains("C.SHOP_STOCK"));
+        assertTrue(sql.contains("C.TOL_CAPTURE"));
     }
 
     @Test
