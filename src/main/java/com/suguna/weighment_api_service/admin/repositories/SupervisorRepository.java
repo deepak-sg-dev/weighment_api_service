@@ -37,4 +37,6 @@ public interface SupervisorRepository
     Optional<Supervisor> findByEmpCodeAndApplication(
             String empCode,
             String application);
+    List<Supervisor> findByEmpCodeInAndApplication(java.util.Collection<String> empCodes, String application);
+
 }

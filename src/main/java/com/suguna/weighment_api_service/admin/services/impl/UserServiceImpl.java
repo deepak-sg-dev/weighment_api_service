@@ -78,6 +78,9 @@ public class UserServiceImpl implements UserService {
         String searchLower = (search != null && !search.isBlank())
                 ? search.trim().toLowerCase()
                 : null;
+        String cleanIdSearch = (searchLower != null && searchLower.startsWith("#"))
+                ? searchLower.substring(1)
+                : searchLower;
 
         List<UserListItemDTO> filtered = allUsers.stream()
                 .filter(u -> userType == null || userType.isBlank()
@@ -101,6 +104,13 @@ public class UserServiceImpl implements UserService {
                     if (searchLower == null) {
                         return true;
                     }
+                    String roleName = u.getRoleId() != null ? roleMap.get(u.getRoleId()) : null;
+                    String displayStatus = "A".equalsIgnoreCase(u.getStatus()) ? "active" : "inactive";
+
+                    boolean matchId = u.getId() != null
+                            && String.valueOf(u.getId()).contains(cleanIdSearch);
+                    boolean matchUserId = u.getUserId() != null
+                            && String.valueOf(u.getUserId()).toLowerCase().contains(searchLower);
                     boolean matchUser = u.getUserName() != null
                             && u.getUserName().toLowerCase().contains(searchLower);
                     boolean matchName = u.getName() != null
@@ -109,20 +119,27 @@ public class UserServiceImpl implements UserService {
                             && u.getEmail().toLowerCase().contains(searchLower);
                     boolean matchMobile = u.getMobile() != null
                             && String.valueOf(u.getMobile()).contains(searchLower);
-                    return matchUser || matchName || matchEmail || matchMobile;
+                    boolean matchRole = roleName != null
+                            && roleName.toLowerCase().contains(searchLower);
+                    boolean matchStatus = displayStatus.contains(searchLower);
+
+                    return matchId || matchUserId || matchUser || matchName
+                            || matchEmail || matchMobile || matchRole || matchStatus;
                 })
                 .map(u -> mapToDto(u, roleMap.get(u.getRoleId())))
                 .toList();
 
         // 4. Paginate results
+        int safePage = (page != null && page > 0) ? page : 1;
+        int safeLimit = (limit != null && limit > 0) ? limit : 20;
         long total = filtered.size();
-        int fromIndex = Math.min((page - 1) * limit, filtered.size());
-        int toIndex = Math.min(fromIndex + limit, filtered.size());
+        int fromIndex = Math.min((safePage - 1) * safeLimit, filtered.size());
+        int toIndex = Math.min(fromIndex + safeLimit, filtered.size());
         List<UserListItemDTO> pagedItems = filtered.subList(fromIndex, toIndex);
 
         PaginationDTO pagination = new PaginationDTO();
-        pagination.setPage(page);
-        pagination.setLimit(limit);
+        pagination.setPage(safePage);
+        pagination.setLimit(safeLimit);
         pagination.setTotal(total);
 
         UserListResponseDTO response = new UserListResponseDTO();
@@ -225,11 +242,8 @@ public class UserServiceImpl implements UserService {
         }
 
         user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
-
-        // Keep APP_NAME ("WMT_APP") so getUsers() continues to list created users
         user.setApplication(APP_NAME);
 
-        // Save User Type selected in UI (e.g., EMPLOYEE, ADMIN, PARTNER)
         if (request.getUserType() != null && !request.getUserType().isBlank()) {
             user.setUserType(request.getUserType().trim().toUpperCase());
         }
@@ -308,6 +322,23 @@ public class UserServiceImpl implements UserService {
             user.setPasswordChangedAt(new Date());
         }
 
+        user.setUpdatedAt(new Date());
+
+        userRepository.save(user);
+    }
+
+    @Override
+    public void deactivateUser(Long id) {
+        AppUser user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        if (!APP_NAME.equalsIgnoreCase(user.getApplication())) {
+            throw new RuntimeException("User not found");
+        }
+
+        // Toggle between Active ("A") and Inactive ("I")
+        boolean isCurrentlyActive = "A".equalsIgnoreCase(user.getStatus());
+        user.setStatus(isCurrentlyActive ? "I" : "A");
         user.setUpdatedAt(new Date());
 
         userRepository.save(user);

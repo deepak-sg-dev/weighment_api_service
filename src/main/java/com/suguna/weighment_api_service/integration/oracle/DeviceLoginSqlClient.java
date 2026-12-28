@@ -29,7 +29,8 @@ public class DeviceLoginSqlClient {
                    NVL(b.mobile_no, NVL(d.contact_number, '0000000000')) AS supervisor_mobile,
                    c.branch_id AS branch_id,
                    c.branch_code AS branch_code,
-                   NVL(c.branch_name, c.branch_code) AS branch_name
+                   NVL(c.branch_name, c.branch_code) AS branch_name,
+                   d.ledger_id AS ledger_id
               FROM sug_mai_devicedata d
               JOIN sug_hr_emp_mst_mv b
                 ON d.emp_code = b.emp_no
@@ -38,7 +39,7 @@ public class DeviceLoginSqlClient {
                 ON c.branch_id = d.organization_id
              WHERE d.application = ?
                AND d.USER_TYPE= 'EMPLOYEE'
-               AND d.androidid = ?
+               AND TRIM(d.androidid) = ?
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -50,6 +51,9 @@ public class DeviceLoginSqlClient {
     }
 
     public Optional<DeviceRegistration> findDeviceRegistration(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return Optional.empty();
+        }
         List<DeviceRegistration> rows = jdbcTemplate.query(
                 DEVICE_LOOKUP_SQL,
                 (rs, rowNum) -> {
@@ -62,6 +66,7 @@ public class DeviceLoginSqlClient {
                             .mobile(rs.getString("supervisor_mobile"))
                             .branchId(rs.getString("branch_id"))
                             .branchName(rs.getString("branch_name"))
+                            .ledgerId(readLedgerId(rs.getObject("ledger_id")))
                             .active(enabled)
                             .build();
                     return DeviceRegistration.builder()
@@ -72,7 +77,7 @@ public class DeviceLoginSqlClient {
                             .build();
                 },
                 erpProperties.getDeviceLoginApplicationCode(),
-                deviceId);
+                deviceId.trim());
         return rows.stream().findFirst();
     }
 
@@ -105,10 +110,29 @@ public class DeviceLoginSqlClient {
             sql.append(", d.device_info = ?");
             args.add(deviceInfo);
         }
-        sql.append(" WHERE d.application = ? AND d.androidid = ?");
+
+        sql.append(
+                " WHERE d.application = ? " +
+                        "AND d.USER_TYPE = 'EMPLOYEE' " +
+                        "AND TRIM(d.androidid) = ?"
+        );
         args.add(erpProperties.getDeviceLoginApplicationCode());
-        args.add(deviceId);
+        args.add(deviceId.trim());
         jdbcTemplate.update(sql.toString(), args.toArray());
+    }
+
+    private static Long readLedgerId(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.toString().trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static String blankToNull(String value) {

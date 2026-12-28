@@ -12,4 +12,14 @@ public class MenuItemDTO {
     private String name;
 
     private String path;
+
+    private Long parentId;
+
+    private String parentMenuName;
+
+    private Long seq;
+
+    private String status;
+
+    private String menuType;
 }

@@ -23,6 +23,7 @@ public class JwtService {
     private static final String CLAIM_SUPERVISOR_MOBILE = "supervisorMobile";
     private static final String CLAIM_BRANCH_ID = "branchId";
     private static final String CLAIM_BRANCH_NAME = "branchName";
+    private static final String CLAIM_LEDGER_ID = "ledgerId";
     private static final String CLAIM_VEHICLE_NO = "vehicleNo";
 
     // COMMON CLAIMS
@@ -73,6 +74,9 @@ public class JwtService {
         putClaim(builder, CLAIM_SUPERVISOR_MOBILE, supervisor.getMobile());
         putClaim(builder, CLAIM_BRANCH_ID, supervisor.getBranchId());
         putClaim(builder, CLAIM_BRANCH_NAME, supervisor.getBranchName());
+        if (supervisor.getLedgerId() != null) {
+            builder.claim(CLAIM_LEDGER_ID, supervisor.getLedgerId());
+        }
         putClaim(builder, CLAIM_VEHICLE_NO, vehicleNo);
         return builder.signWith(secretKey).compact();
     }
@@ -188,6 +192,7 @@ public class JwtService {
                             .branchName(claimAsString(
                                     claims,
                                     CLAIM_BRANCH_NAME))
+                            .ledgerId(claimAsLong(claims, CLAIM_LEDGER_ID))
                             .active(true)
                             .build();
 
@@ -242,6 +247,21 @@ public class JwtService {
         return value == null
                 ? null
                 : String.valueOf(value);
+    }
+
+    private static Long claimAsLong(Claims claims, String name) {
+        Object value = claims.get(name);
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(value).trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static SecretKey resolveKey(

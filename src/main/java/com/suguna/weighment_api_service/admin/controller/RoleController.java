@@ -65,6 +65,14 @@ public class RoleController {
         return resolveService(dbMode).updateRole(roleId, request);
     }
 
+    @DeleteMapping("/{roleId}")
+    public UpdateResponseDTO toggleRoleStatus(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @PathVariable Long roleId) {
+
+        return resolveService(dbMode).toggleRoleStatus(roleId);
+    }
+
     @PatchMapping("/{roleId}/permissions")
     public UpdateResponseDTO updatePermissions(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,

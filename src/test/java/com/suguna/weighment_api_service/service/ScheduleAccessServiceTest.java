@@ -20,13 +20,16 @@ class ScheduleAccessServiceTest {
 
     private ScheduleRepository scheduleRepository;
     private RetailDeliveryRepository retailDeliveryRepository;
+    private SupervisorModulePermissionService supervisorModulePermissionService;
     private ScheduleAccessService accessService;
 
     @BeforeEach
     void setUp() {
         scheduleRepository = mock(ScheduleRepository.class);
         retailDeliveryRepository = mock(RetailDeliveryRepository.class);
-        accessService = new ScheduleAccessService(scheduleRepository, retailDeliveryRepository);
+        supervisorModulePermissionService = mock(SupervisorModulePermissionService.class);
+        accessService = new ScheduleAccessService(
+                scheduleRepository, retailDeliveryRepository, supervisorModulePermissionService);
     }
 
     @Test

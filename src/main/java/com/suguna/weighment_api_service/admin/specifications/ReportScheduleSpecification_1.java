@@ -19,6 +19,9 @@ public final class ReportScheduleSpecification_1 {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
+            // 0. Filter strictly by SOURCE = 'RETAIL' at database level
+            predicates.add(cb.equal(root.get("source"), "RETAIL"));
+
             // 1. Indexed DI_CREATION_DATE window + exact CREATION_DATE filter
             if (filter.getFromDate() != null && filter.getToDate() != null) {
                 predicates.add(cb.between(
@@ -51,23 +54,25 @@ public final class ReportScheduleSpecification_1 {
                 ));
             }
 
-            // 2. NPick Schedule No (MOBILE_ORDER_NO - indexed)
+            // 2. NPick Schedule No -> matches schedule code (ERPINDENTID) or MOBILE_ORDER_NO
             if (StringUtils.hasText(filter.getNpickScheduleNo())) {
-                predicates.add(cb.equal(
-                        root.get("mobileOrderNo"),
-                        filter.getNpickScheduleNo().trim()
+                String npick = filter.getNpickScheduleNo().trim().toUpperCase();
+                predicates.add(cb.or(
+                        cb.like(cb.upper(cb.trim(root.get("erpIndentId").as(String.class))), "%" + npick + "%"),
+                        cb.like(cb.upper(cb.trim(root.get("mobileOrderNo").as(String.class))), "%" + npick + "%")
                 ));
             }
 
-            // 3. ERP Schedule No (ERPINDENTID - primary key)
+            // 3. ERP Schedule No -> matches schedule code (ERPINDENTID) or MOBILE_ORDER_NO
             if (StringUtils.hasText(filter.getErpScheduleNo())) {
-                predicates.add(cb.equal(
-                        root.get("erpIndentId"),
-                        filter.getErpScheduleNo().trim()
+                String erp = filter.getErpScheduleNo().trim().toUpperCase();
+                predicates.add(cb.or(
+                        cb.like(cb.upper(cb.trim(root.get("erpIndentId").as(String.class))), "%" + erp + "%"),
+                        cb.like(cb.upper(cb.trim(root.get("mobileOrderNo").as(String.class))), "%" + erp + "%")
                 ));
             }
 
-            // 4. Status Radio Filter
+            // 4. Status Filter
             if (StringUtils.hasText(filter.getStatus()) && !"All".equalsIgnoreCase(filter.getStatus().trim())) {
                 String status = filter.getStatus().trim();
                 if ("Not Downloaded".equalsIgnoreCase(status)) {
@@ -75,20 +80,31 @@ public final class ReportScheduleSpecification_1 {
                             cb.coalesce(root.get("downloadFlag"), "N"),
                             "N"
                     ));
-                } else {
+                } else if ("Downloaded".equalsIgnoreCase(status)) {
                     predicates.add(cb.equal(
-                            cb.upper(root.get("liftingStatus")),
-                            status.toUpperCase()
+                            cb.upper(cb.coalesce(root.get("downloadFlag"), "N")),
+                            "Y"
+                    ));
+                } else {
+                    String upperStatus = status.toUpperCase();
+                    predicates.add(cb.or(
+                            cb.like(cb.upper(cb.coalesce(root.get("liftingStatus"), "")), "%" + upperStatus + "%"),
+                            cb.like(cb.upper(cb.coalesce(root.get("deliveryStatus"), "")), "%" + upperStatus + "%")
                     ));
                 }
             }
 
-            // 5. Branch Filter
+            // 5. Branch Filter (supports "M47" or "M47:INDAPUR BROILER BRANCH")
             if (StringUtils.hasText(filter.getBranchCode())) {
-                predicates.add(cb.like(
-                        cb.upper(root.get("branchCode")),
-                        filter.getBranchCode().trim().toUpperCase() + "%"
-                ));
+                String rawBranch = filter.getBranchCode().trim().toUpperCase();
+                String branch = rawBranch.contains(":")
+                        ? rawBranch.split(":")[0].trim()
+                        : rawBranch;
+                if (branch.length() == 3) {
+                    predicates.add(cb.equal(cb.upper(cb.trim(root.get("branchCode"))), branch));
+                } else {
+                    predicates.add(cb.like(cb.upper(cb.trim(root.get("branchCode"))), branch + "%"));
+                }
             }
 
             if (query != null && Long.class != query.getResultType()) {

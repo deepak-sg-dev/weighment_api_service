@@ -16,4 +16,8 @@ public class DeviceItemDTO {
     private Long supervisorId;
 
     private String status;
+
+    private String branchName;
+    private String supervisorName;
+
 }

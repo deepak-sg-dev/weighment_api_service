@@ -8,22 +8,27 @@ import com.suguna.weighment_api_service.admin.entities.OrganizationBranch;
 import com.suguna.weighment_api_service.admin.repositories.OrganizationBranchRepository;
 import com.suguna.weighment_api_service.admin.services.BranchService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service("onlineBranchService")
 public class BranchServiceImpl implements BranchService {
 
+    private static final Set<String> ALLOWED_DIVISIONS = Set.of("broiler", "breeder");
+
     @Autowired
     private OrganizationBranchRepository repository;
+
+    private boolean isAllowedDivision(String divisionName) {
+        return divisionName != null
+                && ALLOWED_DIVISIONS.contains(divisionName.trim().toLowerCase());
+    }
 
     @Override
     public BranchListResponseDTO getBranches(
@@ -32,48 +37,16 @@ public class BranchServiceImpl implements BranchService {
             String search,
             Long branchId) {
 
-        Pageable pageable = PageRequest.of(
-                page - 1,
-                limit,
-                Sort.by("branchName").ascending()
-        );
+        int safePage = (page != null && page > 0) ? page : 1;
+        int safeLimit = (limit != null && limit > 0) ? limit : 20;
 
-        Page<OrganizationBranch> branches;
+        List<OrganizationBranch> allOrgs = repository.findAll();
 
-        if (branchId != null) {
-            branches = repository
-                    .findByDivisionNameIgnoreCaseAndBranchIdAndDisableDateIsNull(
-                            "Broiler",
-                            branchId,
-                            pageable);
-        } else if (search != null && !search.trim().isEmpty()) {
-            String value = search.trim();
-            try {
-                Long id = Long.parseLong(value);
-                branches = repository
-                        .findByDivisionNameIgnoreCaseAndBranchIdAndDisableDateIsNull(
-                                "Broiler",
-                                id,
-                                pageable);
-            } catch (NumberFormatException ex) {
-                branches = repository
-                        .findByDivisionNameIgnoreCaseAndBranchNameContainingIgnoreCaseAndDisableDateIsNull(
-                                "Broiler",
-                                value,
-                                pageable);
-            }
-        } else {
-            branches = repository
-                    .findByDivisionNameIgnoreCaseAndDisableDateIsNull(
-                            "Broiler",
-                            pageable);
-        }
-
-        // Build cross-division zone lookup maps from SUG_ORGANIZATION_MV
+        // 1. Build cross-division zone lookup maps from SUG_ORGANIZATION_MV
         Map<Long, String> regionIdZoneMap = new HashMap<>();
         Map<String, String> regionNameZoneMap = new HashMap<>();
 
-        for (OrganizationBranch b : repository.findAll()) {
+        for (OrganizationBranch b : allOrgs) {
             if (b.getZoneName() != null && !b.getZoneName().isBlank()) {
                 String z = b.getZoneName().trim();
                 if (b.getRegionId() != null) {
@@ -85,31 +58,67 @@ public class BranchServiceImpl implements BranchService {
             }
         }
 
-        List<BranchItemDTO> items =
-                branches.getContent()
-                        .stream()
-                        .map(branch -> {
-                            BranchItemDTO dto = new BranchItemDTO();
+        String searchLower = (search != null && !search.isBlank())
+                ? search.trim().toLowerCase()
+                : null;
 
-                            dto.setId(branch.getBranchId());
-                            dto.setBranchCode(branch.getBranchCode());
-                            dto.setName(branch.getBranchName());
-                            dto.setBranchShortName(branch.getBranchShortName());
-                            dto.setZoneName(resolveZoneName(branch, regionIdZoneMap, regionNameZoneMap));
-                            dto.setRegion(branch.getRegion());
-                            dto.setStatus("ACTIVE");
+        // 2. Filter for active Broiler & Breeder branches + full search across all columns
+        List<BranchItemDTO> filtered = allOrgs.stream()
+                .filter(b -> isAllowedDivision(b.getDivisionName()))
+                .filter(b -> b.getDisableDate() == null)
+                .filter(b -> branchId == null || branchId.equals(b.getBranchId()))
+                .filter(b -> {
+                    if (searchLower == null) {
+                        return true;
+                    }
+                    String resolvedZone = resolveZoneName(b, regionIdZoneMap, regionNameZoneMap);
 
-                            return dto;
-                        })
-                        .collect(Collectors.toList());
+                    boolean matchId = b.getBranchId() != null
+                            && String.valueOf(b.getBranchId()).contains(searchLower);
+                    boolean matchCode = b.getBranchCode() != null
+                            && b.getBranchCode().toLowerCase().contains(searchLower);
+                    boolean matchName = b.getBranchName() != null
+                            && b.getBranchName().toLowerCase().contains(searchLower);
+                    boolean matchShortName = b.getBranchShortName() != null
+                            && b.getBranchShortName().toLowerCase().contains(searchLower);
+                    boolean matchRegion = b.getRegion() != null
+                            && b.getRegion().toLowerCase().contains(searchLower);
+                    boolean matchZone = resolvedZone != null
+                            && resolvedZone.toLowerCase().contains(searchLower);
+                    boolean matchDivision = b.getDivisionName() != null
+                            && b.getDivisionName().toLowerCase().contains(searchLower);
+
+                    return matchId || matchCode || matchName || matchShortName
+                            || matchRegion || matchZone || matchDivision;
+                })
+                .sorted(Comparator.comparing(
+                        b -> b.getBranchName() != null ? b.getBranchName().toLowerCase() : ""))
+                .map(branch -> {
+                    BranchItemDTO dto = new BranchItemDTO();
+                    dto.setId(branch.getBranchId());
+                    dto.setBranchCode(branch.getBranchCode());
+                    dto.setName(branch.getBranchName());
+                    dto.setBranchShortName(branch.getBranchShortName());
+                    dto.setZoneName(resolveZoneName(branch, regionIdZoneMap, regionNameZoneMap));
+                    dto.setRegion(branch.getRegion());
+                    dto.setStatus(branch.getDisableDate() == null ? "ACTIVE" : "INACTIVE");
+                    return dto;
+                })
+                .collect(Collectors.toList());
+
+        // 3. Paginate results
+        long total = filtered.size();
+        int fromIndex = Math.min((safePage - 1) * safeLimit, filtered.size());
+        int toIndex = Math.min(fromIndex + safeLimit, filtered.size());
+        List<BranchItemDTO> pagedItems = filtered.subList(fromIndex, toIndex);
 
         PaginationDTO pagination = new PaginationDTO();
-        pagination.setPage(page);
-        pagination.setLimit(limit);
-        pagination.setTotal(branches.getTotalElements());
+        pagination.setPage(safePage);
+        pagination.setLimit(safeLimit);
+        pagination.setTotal(total);
 
         BranchListResponseDTO response = new BranchListResponseDTO();
-        response.setItems(items);
+        response.setItems(pagedItems);
         response.setPagination(pagination);
 
         return response;
@@ -122,7 +131,7 @@ public class BranchServiceImpl implements BranchService {
                 repository.findById(branchId)
                         .orElseThrow(() -> new RuntimeException("Branch not found"));
 
-        if (!"Broiler".equalsIgnoreCase(branch.getDivisionName()) || branch.getDisableDate() != null) {
+        if (!isAllowedDivision(branch.getDivisionName()) || branch.getDisableDate() != null) {
             throw new RuntimeException("Branch not found");
         }
 
@@ -147,7 +156,7 @@ public class BranchServiceImpl implements BranchService {
         response.setStateName(branch.getStateName());
         response.setLocationName(branch.getLocationName());
         response.setProcessEnabledFlag(branch.getProcessEnabledFlag());
-        response.setStatus("ACTIVE");
+        response.setStatus(branch.getDisableDate() == null ? "ACTIVE" : "INACTIVE");
 
         return response;
     }

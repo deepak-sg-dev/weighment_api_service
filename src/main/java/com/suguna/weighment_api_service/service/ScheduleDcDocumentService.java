@@ -80,7 +80,19 @@ public class ScheduleDcDocumentService {
 
     /** Same lifting DC as {@link #getLiftingDc(AuthenticatedSupervisor, String)} when the schedule is already loaded. */
     public WeighmentDcResponse getLiftingDc(AuthenticatedSupervisor session, LiftingSchedule schedule) {
-        String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
+        return getLiftingDc(
+                session, schedule, retailEnrichmentService.resolveSaleType(schedule.getOrderSource()), null);
+    }
+
+    /**
+     * Lifting DC for an already loaded schedule. {@code saleType} and {@code birdType} override the
+     * default retail/wholesale mapping when the caller already resolved them (for example BRCULLS).
+     */
+    public WeighmentDcResponse getLiftingDc(
+            AuthenticatedSupervisor session, LiftingSchedule schedule, String saleType, String birdType) {
+        String resolvedSaleType = saleType == null || saleType.isBlank()
+                ? retailEnrichmentService.resolveSaleType(schedule.getOrderSource())
+                : saleType.trim();
         String supervisorCode = liftingSupervisorCode(session, schedule);
         CompletableFuture<Optional<SubmissionHeaderSnapshot>> headerF = CompletableFuture.supplyAsync(
                 () -> transactionSqlClient.findSubmissionHeader(schedule.getScheduleId(), supervisorCode), DC_IO);
@@ -92,13 +104,14 @@ public class ScheduleDcDocumentService {
         return buildDc(
                 session,
                 schedule,
-                saleType,
+                resolvedSaleType,
                 WeighmentDcResponse.TYPE_LIFTING,
                 null,
                 null,
                 join(headerF).orElse(null),
                 join(linesF),
-                join(lookupsF));
+                join(lookupsF),
+                birdType);
     }
 
     public WeighmentDcResponse getDeliveryDc(
@@ -139,7 +152,8 @@ public class ScheduleDcDocumentService {
                 shop.getDeliveryId(),
                 join(headerF).orElse(null),
                 join(linesF),
-                join(lookupsF));
+                join(lookupsF),
+                null);
     }
 
     private CompletableFuture<DcLookups> loadPrintLookups(LiftingSchedule schedule) {
@@ -170,7 +184,8 @@ public class ScheduleDcDocumentService {
             String deliveryId,
             SubmissionHeaderSnapshot header,
             List<StoredWeighmentDetailLine> stored,
-            DcLookups lookups) {
+            DcLookups lookups,
+            String birdTypeOverride) {
         ScheduleBranchDto branch = ScheduleMapper.toBranch(schedule, session.getSupervisor());
         ScheduleCustomerDto customer = ScheduleMapper.toCustomer(schedule);
         lookups.branchAddress.ifPresent(address -> ScheduleMapper.applyBranchAddress(branch, address));
@@ -210,7 +225,7 @@ public class ScheduleDcDocumentService {
                 .scheduleId(ScheduleIdSupport.normalize(schedule.getScheduleId()))
                 .scheduledAt(ScheduleMapper.formatScheduledAt(schedule.getScheduledAt()))
                 .saleType(saleType)
-                .birdType(headerBirdType(header, schedule))
+                .birdType(headerBirdType(header, schedule, birdTypeOverride))
                 .scaleType(schedule.getScaleType())
                 .branch(branch)
                 .customer(customer)
@@ -227,7 +242,7 @@ public class ScheduleDcDocumentService {
 
         if (WeighmentDcResponse.TYPE_LIFTING.equals(documentType)) {
             PartyContactDto farmer = new PartyContactDto();
-            farmer.setId(schedule.getFarmerId());
+            farmer.setId(firstNonBlank(schedule.getFarmerId(), schedule.getBranchCode()));
             farmer.setName(schedule.getFarmerName());
             farmer.setMobile(schedule.getFarmerMobile());
             builder.farmer(farmer);
@@ -325,9 +340,13 @@ public class ScheduleDcDocumentService {
                 .build();
     }
 
-    private static String headerBirdType(SubmissionHeaderSnapshot header, LiftingSchedule schedule) {
+    private static String headerBirdType(
+            SubmissionHeaderSnapshot header, LiftingSchedule schedule, String birdTypeOverride) {
         if (header != null && header.birdType() != null && !header.birdType().isBlank()) {
             return header.birdType().trim();
+        }
+        if (birdTypeOverride != null && !birdTypeOverride.isBlank()) {
+            return birdTypeOverride.trim();
         }
         return BirdTypeNormalizer.fromOrderType(schedule.getOperationType());
     }

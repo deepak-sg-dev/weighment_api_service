@@ -3,10 +3,14 @@ package com.suguna.weighment_api_service.config;
 import com.suguna.weighment_api_service.admin.services.AuthService;
 import com.suguna.weighment_api_service.admin.services.BranchService;
 import com.suguna.weighment_api_service.admin.services.ConfigurationService;
+import com.suguna.weighment_api_service.admin.services.DailyReportService;
 import com.suguna.weighment_api_service.admin.services.DeviceService;
+import com.suguna.weighment_api_service.admin.services.FarmerReportService;
 import com.suguna.weighment_api_service.admin.services.MasterService;
 import com.suguna.weighment_api_service.admin.services.MenuService;
+import com.suguna.weighment_api_service.admin.services.NewScheduleService;
 import com.suguna.weighment_api_service.admin.services.RegionService;
+import com.suguna.weighment_api_service.admin.services.RetailScheduleReport_1Service;
 import com.suguna.weighment_api_service.admin.services.RoleService;
 import com.suguna.weighment_api_service.admin.services.SupervisorService;
 import com.suguna.weighment_api_service.admin.services.UserContextService;
@@ -16,10 +20,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * Stand-in beans for admin controllers while Postgres is not configured.
- * Online admin ({@code X-DB-Mode} default) never calls these.
- */
 @Configuration
 @ConditionalOnProperty(name = "offline.enabled", havingValue = "false", matchIfMissing = true)
 public class OfflineDisabledConfig {
@@ -80,6 +80,26 @@ public class OfflineDisabledConfig {
     @Bean("offlineSupervisorService")
     public SupervisorService offlineSupervisorService() {
         return unavailable(SupervisorService.class);
+    }
+
+    @Bean("offlineDailyReportService")
+    public DailyReportService offlineDailyReportService() {
+        return unavailable(DailyReportService.class);
+    }
+
+    @Bean("offlineFarmerReportService")
+    public FarmerReportService offlineFarmerReportService() {
+        return unavailable(FarmerReportService.class);
+    }
+
+    @Bean("offlineNewScheduleService")
+    public NewScheduleService offlineNewScheduleService() {
+        return unavailable(NewScheduleService.class);
+    }
+
+    @Bean("offlineRetailScheduleReportService")
+    public RetailScheduleReport_1Service offlineRetailScheduleReportService() {
+        return unavailable(RetailScheduleReport_1Service.class);
     }
 
     @SuppressWarnings("unchecked")

@@ -50,6 +50,7 @@ public class TransactionService {
     private final ScheduleWorkflowService scheduleWorkflowService;
     private final ScheduleRetailEnrichmentService retailEnrichmentService;
     private final ApiV2Properties apiV2Properties;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
     public TransactionService(
             TransactionRepository transactionRepository,
@@ -60,7 +61,8 @@ public class TransactionService {
             LiftingScheduleSqlClient liftingScheduleSqlClient,
             ScheduleWorkflowService scheduleWorkflowService,
             ScheduleRetailEnrichmentService retailEnrichmentService,
-            ApiV2Properties apiV2Properties) {
+            ApiV2Properties apiV2Properties,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.transactionRepository = transactionRepository;
         this.transactionSqlClient = transactionSqlClient;
         this.weighmentDetailSqlClient = weighmentDetailSqlClient;
@@ -70,6 +72,7 @@ public class TransactionService {
         this.scheduleWorkflowService = scheduleWorkflowService;
         this.retailEnrichmentService = retailEnrichmentService;
         this.apiV2Properties = apiV2Properties;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     @Transactional
@@ -88,6 +91,7 @@ public class TransactionService {
                                 + scheduleId
                                 + " for supervisor "
                                 + supervisorCode));
+        supervisorModulePermissionService.requireScheduleAccess(supervisor, schedule);
 
         validateWeighmentEntries(scheduleId, request.getWeighmentEntries());
         String submissionSaleType = resolveSubmissionSaleType(schedule, request);
@@ -119,6 +123,7 @@ public class TransactionService {
 
     public TransactionAcknowledgementResponse getAcknowledgement(
             AuthenticatedSupervisor supervisor, String transactionId) {
+        supervisorModulePermissionService.requireAnyModule(supervisor);
         return transactionRepository.getAcknowledgement(transactionId);
     }
 
@@ -137,9 +142,10 @@ public class TransactionService {
     private SubmissionLoad loadSubmission(AuthenticatedSupervisor supervisor, String scheduleId) {
         String supervisorCode = supervisor.getSupervisor().getCode();
         String normalizedScheduleId = WeighmentSubmitKeys.normalizeScheduleId(scheduleId);
-        scheduleRepository
+        LiftingSchedule schedule = scheduleRepository
                 .findByScheduleIdAndSupervisorId(normalizedScheduleId, supervisorCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule", normalizedScheduleId));
+        supervisorModulePermissionService.requireScheduleAccess(supervisor, schedule);
 
         SubmissionHeaderSnapshot header = transactionSqlClient
                 .findSubmissionHeader(normalizedScheduleId, supervisorCode)
@@ -161,6 +167,7 @@ public class TransactionService {
             AuthenticatedSupervisor supervisor,
             String transactionId,
             TransactionRetryRequest request) {
+        supervisorModulePermissionService.requireAnyModule(supervisor);
         return transactionRepository.retryTransaction(transactionId, request);
     }
 
@@ -168,6 +175,7 @@ public class TransactionService {
             AuthenticatedSupervisor supervisor,
             String transactionId,
             TransactionCorrectionRequest request) {
+        supervisorModulePermissionService.requireAnyModule(supervisor);
         return transactionRepository.submitCorrection(transactionId, request);
     }
 

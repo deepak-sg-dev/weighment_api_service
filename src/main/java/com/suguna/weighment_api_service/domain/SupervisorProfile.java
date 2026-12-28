@@ -15,5 +15,6 @@ public class SupervisorProfile {
     private final String mobile;
     private final String branchId;
     private final String branchName;
+    private final Long ledgerId;
     private final boolean active;
 }

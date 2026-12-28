@@ -7,7 +7,8 @@ import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.FarmerReportService;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
@@ -21,13 +22,23 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin/reports/farmer-report")
-@RequiredArgsConstructor
 public class FarmerReportController {
 
-    private final FarmerReportService farmerReportService;
+    @Autowired
+    @Qualifier("onlineFarmerReportService")
+    private FarmerReportService onlineFarmerReportService;
+
+    @Autowired
+    @Qualifier("offlineFarmerReportService")
+    private FarmerReportService offlineFarmerReportService;
+
+    private FarmerReportService resolveService(String dbMode) {
+        return "OFFLINE".equalsIgnoreCase(dbMode) ? offlineFarmerReportService : onlineFarmerReportService;
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<FarmerReportListResponse>> getFarmerReport(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
             @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
             @RequestParam(required = false) String branchCode,
@@ -39,17 +50,18 @@ public class FarmerReportController {
 
         return Response.success(
                 "Farmer report fetched successfully",
-                farmerReportService.getFarmerReport(filter)
+                resolveService(dbMode).getFarmerReport(filter)
         );
     }
 
     @PostMapping("/search")
     public ResponseEntity<ApiResponse<FarmerReportListResponse>> searchFarmerReport(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @Valid @RequestBody FarmerReportFilterRequest filter) {
 
         return Response.success(
                 "Farmer report fetched successfully",
-                farmerReportService.getFarmerReport(filter)
+                resolveService(dbMode).getFarmerReport(filter)
         );
     }
 
@@ -57,40 +69,44 @@ public class FarmerReportController {
 
     @GetMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportFarmerReportExcelGet(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
             @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
             @RequestParam(required = false) String branchCode,
             @RequestParam(required = false) String farmCode) {
 
         FarmerReportFilterRequest filter = buildFilter(fromDate, toDate, branchCode, farmCode, null, null);
-        return buildExcelResponse(filter);
+        return buildExcelResponse(dbMode, filter);
     }
 
     @PostMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportFarmerReportExcelPost(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @Valid @RequestBody FarmerReportFilterRequest filter) {
 
-        return buildExcelResponse(filter);
+        return buildExcelResponse(dbMode, filter);
     }
 
     // ==================== PDF EXPORT ====================
 
     @GetMapping("/export/pdf")
     public ResponseEntity<InputStreamResource> exportFarmerReportPdfGet(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate fromDate,
             @RequestParam @DateTimeFormat(pattern = "dd-MM-yyyy") LocalDate toDate,
             @RequestParam(required = false) String branchCode,
             @RequestParam(required = false) String farmCode) {
 
         FarmerReportFilterRequest filter = buildFilter(fromDate, toDate, branchCode, farmCode, null, null);
-        return buildPdfResponse(filter);
+        return buildPdfResponse(dbMode, filter);
     }
 
     @PostMapping("/export/pdf")
     public ResponseEntity<InputStreamResource> exportFarmerReportPdfPost(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
             @Valid @RequestBody FarmerReportFilterRequest filter) {
 
-        return buildPdfResponse(filter);
+        return buildPdfResponse(dbMode, filter);
     }
 
     // ==================== PRIVATE HELPERS ====================
@@ -109,9 +125,10 @@ public class FarmerReportController {
                 .build();
     }
 
-    private ResponseEntity<InputStreamResource> buildExcelResponse(FarmerReportFilterRequest filter) {
-        List<FarmerReportResponse> data = farmerReportService.getAllFarmerReportForExport(filter);
-        ByteArrayInputStream stream = farmerReportService.exportFarmerReportToExcel(data, filter);
+    private ResponseEntity<InputStreamResource> buildExcelResponse(String dbMode, FarmerReportFilterRequest filter) {
+        FarmerReportService service = resolveService(dbMode);
+        List<FarmerReportResponse> data = service.getAllFarmerReportForExport(filter);
+        ByteArrayInputStream stream = service.exportFarmerReportToExcel(data, filter);
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=Farmer_Report.xlsx");
@@ -122,9 +139,10 @@ public class FarmerReportController {
                 .body(new InputStreamResource(stream));
     }
 
-    private ResponseEntity<InputStreamResource> buildPdfResponse(FarmerReportFilterRequest filter) {
-        List<FarmerReportResponse> data = farmerReportService.getAllFarmerReportForExport(filter);
-        ByteArrayInputStream stream = farmerReportService.exportFarmerReportToPdf(data, filter);
+    private ResponseEntity<InputStreamResource> buildPdfResponse(String dbMode, FarmerReportFilterRequest filter) {
+        FarmerReportService service = resolveService(dbMode);
+        List<FarmerReportResponse> data = service.getAllFarmerReportForExport(filter);
+        ByteArrayInputStream stream = service.exportFarmerReportToPdf(data, filter);
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=Farmer_Report.pdf");

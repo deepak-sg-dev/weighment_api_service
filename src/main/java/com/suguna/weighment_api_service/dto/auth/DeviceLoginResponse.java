@@ -26,6 +26,7 @@ public class DeviceLoginResponse {
     private String role;
     private String vehicleNo;
     private java.util.List<LoginMenuDto> menus;
+    private java.util.List<AllowedModuleDto> allowedModules;
     private SupervisorDto supervisor;
     private DriverDto driver;
 }

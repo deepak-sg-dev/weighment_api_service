@@ -233,7 +233,7 @@ public class LiftingScheduleSqlClient {
                    NVL(o.weighment_type, 'HANGING') AS scale_type,
                    NVL(o.no_of_birds, 0) AS planned_quantity,
                    NVL(o.no_of_kgs, 0) AS planned_quantity_kg,
-                   o.order_request_date,
+                   NVL(o.order_request_date, o.creation_date) AS order_request_date,
                    o.branchcode AS branch_code,
                    TO_CHAR(o.branchid) AS branch_id,
                    TRIM(org.branch_name) AS branch_name,
@@ -321,8 +321,9 @@ public class LiftingScheduleSqlClient {
                 + supervisorEqualityPredicate(supervisorKeys)
                 + " AND NVL(o.application, ?) = ?"
                 + LIST_ORDER_SOURCE_PREDICATE
-                + lookbackPredicate(lookbackDays)
+                + ScheduleListFilterSql.lookbackPredicate(lookbackDays)
                 + scheduleIdsPredicate(filter)
+                + ScheduleListFilterSql.extraPredicate(filter, false)
                 + buildStatusWhereClause(statuses, includeAllStatuses);
 
         List<Object> args = new ArrayList<>();
@@ -334,6 +335,7 @@ public class LiftingScheduleSqlClient {
             args.add(lookbackDays);
         }
         appendScheduleIdBinds(args, filter);
+        ScheduleListFilterSql.appendExtraBinds(args, filter);
 
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapListSchedule(rs), args.toArray());
     }
@@ -354,8 +356,9 @@ public class LiftingScheduleSqlClient {
                  AND NVL(o.application, ?) = ?
                 """
                 + LIST_ORDER_SOURCE_PREDICATE
-                + lookbackPredicate(lookbackDays)
-                + scheduleIdsPredicate(filter);
+                + ScheduleListFilterSql.lookbackPredicate(lookbackDays)
+                + scheduleIdsPredicate(filter)
+                + ScheduleListFilterSql.extraPredicate(filter, false);
 
         List<Object> args = new ArrayList<>();
         args.add(compactVehicleNo);
@@ -366,6 +369,7 @@ public class LiftingScheduleSqlClient {
             args.add(lookbackDays);
         }
         appendScheduleIdBinds(args, filter);
+        ScheduleListFilterSql.appendExtraBinds(args, filter);
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapListSchedule(rs), args.toArray());
     }
 
@@ -766,16 +770,6 @@ public class LiftingScheduleSqlClient {
         }
         String trimmed = supervisorCode.trim();
         return trimmed.length() > 64 ? trimmed.substring(0, 64) : trimmed;
-    }
-
-    private static String lookbackPredicate(int lookbackDays) {
-        if (lookbackDays <= 0) {
-            return "";
-        }
-        // Always require a date when lookback is on. NULL order_request_date bypass used to scan the full table.
-        return """
-             AND o.order_request_date >= TRUNC(SYSDATE) - ?
-            """;
     }
 
     private static String scheduleIdsPredicate(ScheduleListFilter filter) {

@@ -30,9 +30,13 @@ import org.springframework.stereotype.Service;
 public class ScheduleVehicleService {
 
     private final ScheduleRepository scheduleRepository;
+    private final SupervisorModulePermissionService supervisorModulePermissionService;
 
-    public ScheduleVehicleService(ScheduleRepository scheduleRepository) {
+    public ScheduleVehicleService(
+            ScheduleRepository scheduleRepository,
+            SupervisorModulePermissionService supervisorModulePermissionService) {
         this.scheduleRepository = scheduleRepository;
+        this.supervisorModulePermissionService = supervisorModulePermissionService;
     }
 
     public UpdateScheduleVehicleResponse updateVehicle(
@@ -91,9 +95,11 @@ public class ScheduleVehicleService {
 
     private LiftingSchedule loadScheduleForUpdate(AuthenticatedSupervisor supervisor, String scheduleId) {
         String normalized = ScheduleIdSupport.normalize(scheduleId);
-        return scheduleRepository
+        LiftingSchedule schedule = scheduleRepository
                 .findForActionByScheduleIdAndSupervisorId(normalized, supervisor.getSupervisor().getCode())
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule", normalized));
+        supervisorModulePermissionService.requireScheduleAccess(supervisor, schedule);
+        return schedule;
     }
 
     private void validateDevice(AuthenticatedSupervisor supervisor, String deviceId) {

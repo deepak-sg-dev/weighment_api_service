@@ -19,12 +19,16 @@ public class RetailScheduleReportResponse {
     private String farmName;
     private String customerCode;
     private String customerName;
+    private String internalCustomerName;
+    private String externalCustomerName;
     private String customerAddress;
     private BigDecimal weight;
     private BigDecimal quantity;
     private String deliveryStatus;
     private String deliveryDate;
     private String downloadLog;
-    private String erpSchCode;
+    private String scheduleCode;
+    private String erpScheduleCode;
+    private String npickScheduleCode;
     private String status;
 }

@@ -11,7 +11,11 @@ import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UpdateDeviceResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.UpdateDeviceStatusResponseDTO;
 import com.suguna.weighment_api_service.admin.entities.Device;
+import com.suguna.weighment_api_service.admin.entities.OrganizationBranch;
+import com.suguna.weighment_api_service.admin.entities.Supervisor;
 import com.suguna.weighment_api_service.admin.repositories.DeviceRepository;
+import com.suguna.weighment_api_service.admin.repositories.OrganizationBranchRepository;
+import com.suguna.weighment_api_service.admin.repositories.SupervisorRepository;
 import com.suguna.weighment_api_service.admin.services.DeviceService;
 import com.suguna.weighment_api_service.admin.specifications.DeviceSpecification;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,8 +25,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service("onlineDeviceService")
@@ -30,6 +38,12 @@ public class DeviceServiceImpl implements DeviceService {
 
     @Autowired
     private DeviceRepository repository;
+
+    @Autowired
+    private OrganizationBranchRepository organizationBranchRepository;
+
+    @Autowired
+    private SupervisorRepository supervisorRepository;
 
     @Override
     public DeviceListResponseDTO getDevices(
@@ -41,9 +55,29 @@ public class DeviceServiceImpl implements DeviceService {
         if (page == null || page < 1) {
             page = 1;
         }
-
         if (limit == null || limit < 1) {
             limit = 20;
+        }
+
+        // Resolve matching Branch IDs and Supervisor Codes when searching by name
+        Set<BigDecimal> matchingBranchIds = Collections.emptySet();
+        Set<String> matchingSupervisorCodes = Collections.emptySet();
+
+        if (search != null && !search.isBlank()) {
+            String searchLower = search.trim().toLowerCase();
+
+            matchingBranchIds = organizationBranchRepository.findAll().stream()
+                    .filter(b -> b.getBranchId() != null && b.getBranchName() != null
+                            && b.getBranchName().toLowerCase().contains(searchLower))
+                    .map(b -> BigDecimal.valueOf(b.getBranchId()))
+                    .collect(Collectors.toSet());
+
+            matchingSupervisorCodes = supervisorRepository.findAll().stream()
+                    .filter(s -> "WMT_APP".equalsIgnoreCase(s.getApplication()))
+                    .filter(s -> s.getEmpCode() != null && s.getEmpName() != null
+                            && s.getEmpName().toLowerCase().contains(searchLower))
+                    .map(Supervisor::getEmpCode)
+                    .collect(Collectors.toSet());
         }
 
         Pageable pageable = PageRequest.of(page - 1, limit);
@@ -52,30 +86,65 @@ public class DeviceServiceImpl implements DeviceService {
                 DeviceSpecification.filter(
                         "WMT_APP",
                         branchId,
-                        search),
+                        search,
+                        matchingBranchIds,
+                        matchingSupervisorCodes),
                 pageable);
 
+        // 1. Collect distinct branch IDs and supervisor codes from the current page
+        Set<Long> branchIds = devices.getContent().stream()
+                .map(Device::getOrganizationId)
+                .filter(Objects::nonNull)
+                .map(BigDecimal::longValue)
+                .collect(Collectors.toSet());
+
+        Set<String> supervisorCodes = devices.getContent().stream()
+                .map(Device::getEmpCode)
+                .filter(code -> code != null && !code.isBlank())
+                .collect(Collectors.toSet());
+
+        // 2. Fetch branch and supervisor names in bulk
+        Map<Long, String> branchNameMap = branchIds.isEmpty()
+                ? Collections.emptyMap()
+                : organizationBranchRepository.findByBranchIdIn(branchIds).stream()
+                .filter(b -> b.getBranchId() != null && b.getBranchName() != null)
+                .collect(Collectors.toMap(
+                        OrganizationBranch::getBranchId,
+                        OrganizationBranch::getBranchName,
+                        (existing, replacement) -> existing));
+
+        Map<String, String> supervisorNameMap = supervisorCodes.isEmpty()
+                ? Collections.emptyMap()
+                : supervisorRepository.findByEmpCodeInAndApplication(supervisorCodes, "WMT_APP").stream()
+                .filter(s -> s.getEmpCode() != null && s.getEmpName() != null)
+                .collect(Collectors.toMap(
+                        Supervisor::getEmpCode,
+                        Supervisor::getEmpName,
+                        (existing, replacement) -> existing));
+
+        // 3. Map entities to DTOs
         List<DeviceItemDTO> items = devices.getContent()
                 .stream()
                 .map(device -> {
                     DeviceItemDTO dto = new DeviceItemDTO();
                     dto.setId(device.getAndroidId());
                     dto.setImei(
-                            device.getDeviceId() != null
-                                    ? device.getDeviceId().toPlainString()
-                                    : null);
-                    dto.setBranchId(
-                            device.getOrganizationId() != null
-                                    ? device.getOrganizationId().longValue()
-                                    : null);
+                            device.getDeviceId() != null ? device.getDeviceId().toPlainString() : null);
+
+                    Long orgId = device.getOrganizationId() != null
+                            ? device.getOrganizationId().longValue()
+                            : null;
+                    dto.setBranchId(orgId);
+                    dto.setBranchName(orgId != null ? branchNameMap.get(orgId) : null);
+
                     dto.setSupervisorId(
-                            device.getEmpId() != null
-                                    ? device.getEmpId().longValue()
-                                    : null);
+                            device.getEmpId() != null ? device.getEmpId().longValue() : null);
+                    String empCode = device.getEmpCode();
+                    String resolvedSupName = (empCode != null) ? supervisorNameMap.get(empCode) : null;
+                    dto.setSupervisorName(resolvedSupName != null ? resolvedSupName : device.getEmpName());
+
                     dto.setStatus(
-                            "A".equalsIgnoreCase(device.getStatus())
-                                    ? "ACTIVE"
-                                    : "INACTIVE");
+                            "A".equalsIgnoreCase(device.getStatus()) ? "ACTIVE" : "INACTIVE");
                     return dto;
                 })
                 .collect(Collectors.toList());
@@ -101,21 +170,32 @@ public class DeviceServiceImpl implements DeviceService {
         DeviceDetailResponseDTO dto = new DeviceDetailResponseDTO();
         dto.setId(device.getAndroidId());
         dto.setImei(
-                device.getDeviceId() != null
-                        ? device.getDeviceId().toPlainString()
-                        : null);
-        dto.setBranchId(
-                device.getOrganizationId() != null
-                        ? device.getOrganizationId().longValue()
-                        : null);
+                device.getDeviceId() != null ? device.getDeviceId().toPlainString() : null);
+
+        Long orgId = device.getOrganizationId() != null ? device.getOrganizationId().longValue() : null;
+        dto.setBranchId(orgId);
+        if (orgId != null) {
+            organizationBranchRepository.findByBranchIdIn(Collections.singleton(orgId))
+                    .stream()
+                    .filter(b -> b.getBranchName() != null)
+                    .findFirst()
+                    .ifPresent(branch -> dto.setBranchName(branch.getBranchName()));
+        }
+
         dto.setSupervisorId(
-                device.getEmpId() != null
-                        ? device.getEmpId().longValue()
-                        : null);
+                device.getEmpId() != null ? device.getEmpId().longValue() : null);
+        if (device.getEmpCode() != null && !device.getEmpCode().isBlank()) {
+            String resolvedSupName = supervisorRepository
+                    .findByEmpCodeAndApplication(device.getEmpCode(), "WMT_APP")
+                    .map(Supervisor::getEmpName)
+                    .orElse(device.getEmpName());
+            dto.setSupervisorName(resolvedSupName);
+        } else {
+            dto.setSupervisorName(device.getEmpName());
+        }
+
         dto.setStatus(
-                "A".equalsIgnoreCase(device.getStatus())
-                        ? "ACTIVE"
-                        : "INACTIVE");
+                "A".equalsIgnoreCase(device.getStatus()) ? "ACTIVE" : "INACTIVE");
 
         return dto;
     }
@@ -134,11 +214,9 @@ public class DeviceServiceImpl implements DeviceService {
         if (rawIdentifier == null) {
             throw new RuntimeException("IMEI or Device Id is required");
         }
-
         if (request.getBranchId() == null) {
             throw new RuntimeException("Branch Id is required");
         }
-
         if (request.getSupervisorId() == null) {
             throw new RuntimeException("Supervisor Id is required");
         }
@@ -178,6 +256,7 @@ public class DeviceServiceImpl implements DeviceService {
 
         // Composite @Id APPLICATION: aligned with getDevices("WMT_APP")
         device.setApplication("WMT_APP");
+
         device.setCreatedBy(BigDecimal.valueOf(2680));
         device.setStatus("A");
         device.setUserType("EMPLOYEE");
@@ -237,12 +316,18 @@ public class DeviceServiceImpl implements DeviceService {
         Device device = repository.findFirstByAndroidId(deviceId)
                 .orElseThrow(() -> new RuntimeException("Device not found"));
 
-        if ("ACTIVE".equalsIgnoreCase(request.getStatus())) {
-            device.setStatus("A");
-        } else if ("INACTIVE".equalsIgnoreCase(request.getStatus())) {
-            device.setStatus("I");
+        if (request == null || request.getStatus() == null || request.getStatus().isBlank()) {
+            boolean isCurrentlyActive = "A".equalsIgnoreCase(device.getStatus());
+            device.setStatus(isCurrentlyActive ? "I" : "A");
         } else {
-            throw new RuntimeException("Invalid status");
+            String st = request.getStatus().trim().toUpperCase();
+            if ("ACTIVE".equals(st) || "A".equals(st)) {
+                device.setStatus("A");
+            } else if ("INACTIVE".equals(st) || "I".equals(st)) {
+                device.setStatus("I");
+            } else {
+                throw new RuntimeException("Invalid status: " + request.getStatus());
+            }
         }
 
         Date now = new Date();

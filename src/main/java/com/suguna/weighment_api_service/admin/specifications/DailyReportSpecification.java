@@ -37,32 +37,28 @@ public final class DailyReportSpecification {
             // 2. Only weighments linked to a schedule
             predicates.add(cb.isNotNull(root.get("scheduleNo")));
 
-            // 3. Only RETAIL lifting orders (filters before pagination so total = 19 and page 1 returns all 19 rows)
+            // 3. Index-friendly RETAIL subquery (no TRIM/UPPER functions blocking Oracle indexes)
             if (query != null) {
                 Subquery<String> retailSubquery = query.subquery(String.class);
                 Root<BirdsLiftingOrderEntity_1> bloRoot = retailSubquery.from(BirdsLiftingOrderEntity_1.class);
                 retailSubquery.select(bloRoot.get("erpIndentId"))
                         .where(
-                                cb.equal(bloRoot.get("erpIndentId"), cb.trim(root.get("scheduleNo"))),
-                                cb.equal(cb.upper(bloRoot.get("source")), "RETAIL")
+                                cb.equal(bloRoot.get("erpIndentId"), root.get("scheduleNo")),
+                                bloRoot.get("source").in("RETAIL", "retail")
                         );
                 predicates.add(cb.exists(retailSubquery));
             }
 
             // 4. Branch Code Filter
             if (filter != null && StringUtils.hasText(filter.getBranchCode())) {
-                predicates.add(cb.equal(
-                        cb.upper(root.get("branchCode")),
-                        filter.getBranchCode().trim().toUpperCase()
-                ));
+                String branch = filter.getBranchCode().trim();
+                predicates.add(root.get("branchCode").in(branch, branch.toUpperCase(), branch.toLowerCase()));
             }
 
             // 5. Farm Code Filter
             if (filter != null && StringUtils.hasText(filter.getFarmCode())) {
-                predicates.add(cb.equal(
-                        cb.upper(root.get("farmCode")),
-                        filter.getFarmCode().trim().toUpperCase()
-                ));
+                String farm = filter.getFarmCode().trim();
+                predicates.add(root.get("farmCode").in(farm, farm.toUpperCase(), farm.toLowerCase()));
             }
 
             if (query != null && Long.class != query.getResultType()) {

@@ -81,4 +81,6 @@ public interface OrganizationBranchRepository
 
     Optional<OrganizationBranch> findByBranchCode(
             String branchCode);
+    List<OrganizationBranch> findByBranchIdIn(java.util.Collection<Long> branchIds);
+
 }

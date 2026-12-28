@@ -1,5 +1,6 @@
 package com.suguna.weighment_api_service.admin.services;
 
+import com.suguna.weighment_api_service.admin.dtos.responses.AdminScheduleDetailResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.NewScheduleListResponseDTO;
 
 public interface NewScheduleService {
@@ -14,5 +15,8 @@ public interface NewScheduleService {
             String depot,
             String vehicleId,
             String pickupDate,
-            String status);
+            String status,
+            String source);
+
+    AdminScheduleDetailResponseDTO getScheduleDetail(String scheduleNo);
 }
