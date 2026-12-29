@@ -23,4 +23,6 @@ public interface MasterService {
     List<SupervisorDropdownDTO> getSupervisors(
             Long branchId);
     List<RegionDropdownDTO> getRegions();
+
+    List<ModuleDropdownDTO> getModules();
 }

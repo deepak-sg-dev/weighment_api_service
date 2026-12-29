@@ -11,7 +11,9 @@ import com.suguna.weighment_api_service.admin.entities.OrganizationBranch;
 import com.suguna.weighment_api_service.admin.entities.Supervisor;
 import com.suguna.weighment_api_service.admin.entities.Trader;
 import com.suguna.weighment_api_service.admin.entities.TraderDepot;
+import com.suguna.weighment_api_service.admin.dtos.responses.ModuleDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.RegionDropdownDTO;
+import com.suguna.weighment_api_service.integration.oracle.SupervisorModuleAdminSqlClient;
 import com.suguna.weighment_api_service.admin.entities.Vehicle;
 import com.suguna.weighment_api_service.admin.repositories.FarmerRepository;
 import com.suguna.weighment_api_service.admin.repositories.OrganizationBranchRepository;
@@ -48,6 +50,9 @@ public class MasterServiceImpl implements MasterService {
 
     @Autowired
     private SupervisorRepository supervisorRepository;
+
+    @Autowired
+    private SupervisorModuleAdminSqlClient supervisorModuleAdminSqlClient;
 
     @Override
     public List<BranchDropdownDTO> getBranches() {
@@ -327,5 +332,10 @@ public class MasterServiceImpl implements MasterService {
         return uniqueRegions.values()
                 .stream()
                 .toList();
+    }
+
+    @Override
+    public List<ModuleDropdownDTO> getModules() {
+        return supervisorModuleAdminSqlClient.findMasterModules();
     }
 }

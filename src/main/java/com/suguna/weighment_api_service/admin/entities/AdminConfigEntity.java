@@ -83,6 +83,48 @@ public class AdminConfigEntity {
     @Column(name = "OTP_ENABLED", length = 1)
     private String otpEnabled;
 
+    @Column(name = "FARMER_OTP", length = 1)
+    private String farmerOtp;
+
+    @Column(name = "TRADER_OTP", length = 1)
+    private String traderOtp;
+
+    @Column(name = "CUST_OTP", length = 1)
+    private String custOtp;
+
+    @Column(name = "GEO_CAPTURE", length = 1)
+    private String geoCapture;
+
+    @Column(name = "FARM_PHOTO", length = 1)
+    private String farmPhoto;
+
+    @Column(name = "SHOP_PHOTO", length = 1)
+    private String shopPhoto;
+
+    @Column(name = "FARMER_SIGN", length = 1)
+    private String farmerSign;
+
+    @Column(name = "LIFT_SUP_SIGN", length = 1)
+    private String liftSupSign;
+
+    @Column(name = "TRADER_SIGN", length = 1)
+    private String traderSign;
+
+    @Column(name = "CUST_SIGN", length = 1)
+    private String custSign;
+
+    @Column(name = "DLV_SUP_SIGN", length = 1)
+    private String dlvSupSign;
+
+    @Column(name = "FARM_STOCK", length = 1)
+    private String farmStock;
+
+    @Column(name = "SHOP_STOCK", length = 1)
+    private String shopStock;
+
+    @Column(name = "TOL_CAPTURE", length = 1)
+    private String tolCapture;
+
     @Column(name = "DC_PRINTING_STYLE", length = 64)
     private String dcPrintingStyle;
 

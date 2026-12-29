@@ -1,8 +1,11 @@
 package com.suguna.weighment_api_service.offline.services;
 
+import com.suguna.weighment_api_service.admin.dtos.requests.SaveSupervisorModulesRequestDTO;
+import com.suguna.weighment_api_service.admin.dtos.responses.ModuleDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.PaginationDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorResponseDTO;
+import com.suguna.weighment_api_service.admin.dtos.responses.UpdateResponseDTO;
 import com.suguna.weighment_api_service.admin.services.SupervisorService;
 import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import java.util.ArrayList;
@@ -97,6 +100,7 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
             dto.setBranchName(rs.getString("branch_name"));
             dto.setMobile(rs.getString("contact_number"));
             dto.setSupervisorCode(empCode);
+            dto.setDeviceId(deviceId);
             dto.setDeviceImei(deviceId != null ? String.valueOf(deviceId) : null);
             dto.setNLineId(rs.getString("line_id"));
             dto.setStatus("A".equalsIgnoreCase(dbStatus) ? "ACTIVE" : "INACTIVE");
@@ -142,6 +146,7 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
             dto.setBranchName(rs.getString("branch_name"));
             dto.setMobile(rs.getString("contact_number"));
             dto.setSupervisorCode(empCode);
+            dto.setDeviceId(deviceId);
             dto.setDeviceImei(deviceId != null ? String.valueOf(deviceId) : null);
             dto.setNLineId(rs.getString("line_id"));
             dto.setStatus("A".equalsIgnoreCase(dbStatus) ? "ACTIVE" : "INACTIVE");
@@ -152,6 +157,141 @@ public class OfflineSupervisorServiceImpl implements SupervisorService {
             throw new RuntimeException("Supervisor not found");
         }
 
-        return results.get(0);
+        SupervisorResponseDTO dto = results.get(0);
+        dto.setModules(findSupervisorModules(dto.getSupervisorCode(), resolveLedgerId(dto.getSupervisorCode())));
+        return dto;
+    }
+
+    @Override
+    @Transactional("offlineTransactionManager")
+    public UpdateResponseDTO saveSupervisorModules(SaveSupervisorModulesRequestDTO request) {
+        if (request == null || request.getSupervisorId() == null || request.getSupervisorId().isBlank()) {
+            throw new RuntimeException("supervisorId is required");
+        }
+        return updateSupervisorModules(request.getSupervisorId(), request);
+    }
+
+    @Override
+    @Transactional("offlineTransactionManager")
+    public UpdateResponseDTO updateSupervisorModules(String supervisorId, SaveSupervisorModulesRequestDTO request) {
+        getSupervisor(supervisorId);
+        SaveSupervisorModulesRequestDTO body = request != null ? request : new SaveSupervisorModulesRequestDTO();
+        if (body.getDeviceId() != null) {
+            jdbcTemplate.update(
+                    "UPDATE tbl_device_data SET device_id = ? WHERE emp_code = ?",
+                    body.getDeviceId(),
+                    supervisorId);
+        }
+        if (body.getModules() != null) {
+            replaceSupervisorModules(
+                    supervisorId, resolveLedgerId(supervisorId), body.getModules(), body.getUpdatedBy());
+        }
+        UpdateResponseDTO dto = new UpdateResponseDTO();
+        dto.setUpdated(true);
+        return dto;
+    }
+
+    private Long resolveLedgerId(String supervisorCode) {
+        try {
+            List<Long> ledgers = jdbcTemplate.query(
+                    """
+                    SELECT ledger_id FROM tbl_device_data
+                    WHERE emp_code = ? AND ledger_id IS NOT NULL
+                    LIMIT 1
+                    """,
+                    (rs, rowNum) -> rs.getLong("ledger_id"),
+                    supervisorCode);
+            return ledgers.isEmpty() ? 0L : ledgers.get(0);
+        } catch (RuntimeException ex) {
+            return 0L;
+        }
+    }
+
+    private List<ModuleDropdownDTO> findSupervisorModules(String supervisorCode, Long ledgerId) {
+        try {
+            return jdbcTemplate.query(
+                    """
+                    SELECT m.module_id, m.module_code, m.module_name, m.display_order
+                    FROM tbl_app_supervisor_module s
+                    JOIN tbl_app_module_master m ON m.module_id = s.module_id
+                    WHERE TRIM(s.supervisor_code) = TRIM(?)
+                      AND s.ledger_id = ?
+                      AND UPPER(TRIM(s.active_flag)) = 'Y'
+                      AND UPPER(TRIM(m.active_flag)) = 'Y'
+                    ORDER BY m.display_order, m.module_id
+                    """,
+                    (rs, rowNum) -> {
+                        ModuleDropdownDTO dto = new ModuleDropdownDTO();
+                        dto.setModuleId(rs.getLong("module_id"));
+                        dto.setCode(rs.getString("module_code"));
+                        dto.setName(rs.getString("module_name"));
+                        int order = rs.getInt("display_order");
+                        dto.setDisplayOrder(rs.wasNull() ? null : order);
+                        return dto;
+                    },
+                    supervisorCode,
+                    ledgerId);
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
+    }
+
+    private void replaceSupervisorModules(
+            String supervisorCode, Long ledgerId, List<String> moduleCodes, Long updatedBy) {
+        List<ModuleDropdownDTO> master;
+        try {
+            master = jdbcTemplate.query(
+                    """
+                    SELECT module_id, module_code, module_name, display_order
+                    FROM tbl_app_module_master
+                    WHERE UPPER(TRIM(active_flag)) = 'Y'
+                    """,
+                    (rs, rowNum) -> {
+                        ModuleDropdownDTO dto = new ModuleDropdownDTO();
+                        dto.setModuleId(rs.getLong("module_id"));
+                        dto.setCode(rs.getString("module_code"));
+                        return dto;
+                    });
+        } catch (RuntimeException ex) {
+            throw new RuntimeException("Module master is not available offline");
+        }
+        java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+        for (String code : moduleCodes) {
+            if (code != null && !code.isBlank()) {
+                selected.add(code.trim().toUpperCase());
+            }
+        }
+        for (ModuleDropdownDTO module : master) {
+            String code = module.getCode() == null ? "" : module.getCode().trim().toUpperCase();
+            String flag = selected.contains(code) ? "Y" : "N";
+            int updated = jdbcTemplate.update(
+                    """
+                    UPDATE tbl_app_supervisor_module
+                       SET active_flag = ?,
+                           updated_date = CURRENT_TIMESTAMP,
+                           updated_by = ?
+                     WHERE supervisor_code = ? AND module_id = ? AND ledger_id = ?
+                    """,
+                    flag,
+                    updatedBy,
+                    supervisorCode,
+                    module.getModuleId(),
+                    ledgerId);
+            if (updated == 0) {
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO tbl_app_supervisor_module
+                            (supervisor_code, module_id, ledger_id, active_flag,
+                             created_date, updated_date, created_by, updated_by)
+                        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?)
+                        """,
+                        supervisorCode,
+                        module.getModuleId(),
+                        ledgerId,
+                        flag,
+                        updatedBy,
+                        updatedBy);
+            }
+        }
     }
 }

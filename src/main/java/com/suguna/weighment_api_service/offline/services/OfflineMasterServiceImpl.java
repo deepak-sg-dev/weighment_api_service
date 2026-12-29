@@ -2,6 +2,7 @@ package com.suguna.weighment_api_service.offline.services;
 
 import com.suguna.weighment_api_service.admin.dtos.responses.BranchDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.FarmerDropdownDTO;
+import com.suguna.weighment_api_service.admin.dtos.responses.ModuleDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.RegionDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorDropdownDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.TraderDepotDropdownDTO;
@@ -187,5 +188,30 @@ public class OfflineMasterServiceImpl implements MasterService {
         });
 
         return uniqueRegions.values().stream().toList();
+    }
+
+    @Override
+    @Transactional(value = "offlineTransactionManager", readOnly = true)
+    public List<ModuleDropdownDTO> getModules() {
+        String sql = """
+                SELECT module_id, module_code, module_name, display_order
+                FROM tbl_app_module_master
+                WHERE UPPER(TRIM(app_code)) = 'WMT_APP'
+                  AND UPPER(TRIM(active_flag)) = 'Y'
+                ORDER BY display_order, module_id
+                """;
+        try {
+            return jdbcTemplate.query(sql, (rs, rowNum) -> {
+                ModuleDropdownDTO dto = new ModuleDropdownDTO();
+                dto.setModuleId(rs.getLong("module_id"));
+                dto.setCode(rs.getString("module_code"));
+                dto.setName(rs.getString("module_name"));
+                int order = rs.getInt("display_order");
+                dto.setDisplayOrder(rs.wasNull() ? null : order);
+                return dto;
+            });
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
     }
 }

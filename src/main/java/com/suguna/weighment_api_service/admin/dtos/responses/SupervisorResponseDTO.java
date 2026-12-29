@@ -20,7 +20,11 @@ public class SupervisorResponseDTO {
 
     private String mobile;
 
+    private Long deviceId;
+
     private String deviceImei;
+
+    private java.util.List<ModuleDropdownDTO> modules;
 
     @JsonProperty("nLineId")
     private String nLineId;

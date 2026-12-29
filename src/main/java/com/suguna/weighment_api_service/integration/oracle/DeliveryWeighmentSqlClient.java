@@ -13,7 +13,10 @@ import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.constants.ErrorCode;
 import com.suguna.weighment_api_service.constants.ErrorCodes;
 import com.suguna.weighment_api_service.exception.BusinessValidationException;
+import com.suguna.weighment_api_service.constants.WeighmentWorkflowStep;
+import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.service.RetailRetailerOtpValidation;
+import com.suguna.weighment_api_service.service.ScheduleWorkflowService;
 import com.suguna.weighment_api_service.util.WeighmentSubmitKeys;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -45,6 +48,7 @@ public class DeliveryWeighmentSqlClient {
     private final LiftingScheduleSqlClient liftingScheduleSqlClient;
     private final WeighmentDetailSqlClient weighmentDetailSqlClient;
     private final WeighmentHeaderSqlClient weighmentHeaderSqlClient;
+    private final ScheduleWorkflowService scheduleWorkflowService;
     private final String updateOrderMessageSql;
     private final String updateDeliveredQtySql;
     private final String startDeliveryOrderSql;
@@ -60,7 +64,8 @@ public class DeliveryWeighmentSqlClient {
             RetailDeliverySqlClient retailDeliverySqlClient,
             LiftingScheduleSqlClient liftingScheduleSqlClient,
             WeighmentDetailSqlClient weighmentDetailSqlClient,
-            WeighmentHeaderSqlClient weighmentHeaderSqlClient) {
+            WeighmentHeaderSqlClient weighmentHeaderSqlClient,
+            ScheduleWorkflowService scheduleWorkflowService) {
         this.jdbcTemplate = jdbcTemplate;
         this.erpProperties = erpProperties;
         this.retailOrderSql = retailOrderSql;
@@ -68,6 +73,7 @@ public class DeliveryWeighmentSqlClient {
         this.liftingScheduleSqlClient = liftingScheduleSqlClient;
         this.weighmentDetailSqlClient = weighmentDetailSqlClient;
         this.weighmentHeaderSqlClient = weighmentHeaderSqlClient;
+        this.scheduleWorkflowService = scheduleWorkflowService;
         String existsSchedule = retailOrderSql.existsDetailLinkedToSchedule();
         this.updateOrderMessageSql =
                 retailOrderSql.buildDetailUpdatePrefix()
@@ -361,7 +367,21 @@ public class DeliveryWeighmentSqlClient {
     }
 
     private void maybeMarkComplete(RetailScheduleContext schedule, String orderId, String message) {
-        if (!DeliveryOrderMessageSupport.isComplete(message)) {
+        boolean requireShopPhoto = true;
+        boolean requireCustomerSignature = true;
+        if (schedule != null
+                && schedule.getSupervisorCode() != null
+                && schedule.getScheduleId() != null) {
+            LiftingSchedule lifting = liftingScheduleSqlClient.getScheduleForAction(
+                    schedule.getSupervisorCode(), schedule.getScheduleId());
+            if (lifting != null) {
+                requireShopPhoto = scheduleWorkflowService.isDeliveryStepEnabled(
+                        lifting, WeighmentWorkflowStep.SHOP_PHOTO);
+                requireCustomerSignature = scheduleWorkflowService.isDeliveryStepEnabled(
+                        lifting, WeighmentWorkflowStep.CUSTOMER_SIGNATURE_PHOTO);
+            }
+        }
+        if (!DeliveryOrderMessageSupport.isComplete(message, requireShopPhoto, requireCustomerSignature)) {
             return;
         }
         completeShopLine(schedule, orderId, message);

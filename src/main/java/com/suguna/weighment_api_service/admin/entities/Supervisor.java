@@ -46,4 +46,7 @@ public class Supervisor {
 
     @Column(name = "APPLICATION")
     private String application;
+
+    @Column(name = "LEDGER_ID")
+    private Long ledgerId;
 }

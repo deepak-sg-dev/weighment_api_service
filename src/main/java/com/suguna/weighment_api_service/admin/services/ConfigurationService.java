@@ -9,23 +9,57 @@ import java.util.List;
 
 public interface ConfigurationService {
 
-    CompanyConfigurationResponseDTO getCompanyConfiguration();
+    default CompanyConfigurationResponseDTO getCompanyConfiguration() {
+        return getCompanyConfiguration(null);
+    }
+
+    CompanyConfigurationResponseDTO getCompanyConfiguration(String application);
 
     CompanyConfigurationOptionsResponseDTO getCompanyConfigurationOptions();
 
-    UpdateResponseDTO updateCompanyConfiguration(UpdateCompanyConfigurationRequestDTO request);
+    default UpdateResponseDTO updateCompanyConfiguration(UpdateCompanyConfigurationRequestDTO request) {
+        return updateCompanyConfiguration(null, request);
+    }
 
-    List<RegionConfigurationResponseDTO> getRegions();
+    UpdateResponseDTO updateCompanyConfiguration(String application, UpdateCompanyConfigurationRequestDTO request);
 
-    RegionConfigurationResponseDTO getRegionConfiguration(Long regionId);
+    default List<RegionConfigurationResponseDTO> getRegions() {
+        return getRegions(null);
+    }
 
-    UpdateResponseDTO updateRegionConfiguration(Long regionId, UpdateRegionConfigurationRequestDTO request);
+    List<RegionConfigurationResponseDTO> getRegions(String application);
 
-    BranchConfigurationResponseDTO getBranchConfiguration(Long branchId);
+    default RegionConfigurationResponseDTO getRegionConfiguration(Long regionId) {
+        return getRegionConfiguration(null, regionId);
+    }
 
-    UpdateResponseDTO updateBranchConfiguration(Long branchId, UpdateBranchConfigurationRequestDTO request);
+    RegionConfigurationResponseDTO getRegionConfiguration(String application, Long regionId);
+
+    default UpdateResponseDTO updateRegionConfiguration(Long regionId, UpdateRegionConfigurationRequestDTO request) {
+        return updateRegionConfiguration(null, regionId, request);
+    }
+
+    UpdateResponseDTO updateRegionConfiguration(
+            String application, Long regionId, UpdateRegionConfigurationRequestDTO request);
+
+    default BranchConfigurationResponseDTO getBranchConfiguration(Long branchId) {
+        return getBranchConfiguration(null, branchId);
+    }
+
+    BranchConfigurationResponseDTO getBranchConfiguration(String application, Long branchId);
+
+    default UpdateResponseDTO updateBranchConfiguration(Long branchId, UpdateBranchConfigurationRequestDTO request) {
+        return updateBranchConfiguration(null, branchId, request);
+    }
+
+    UpdateResponseDTO updateBranchConfiguration(
+            String application, Long branchId, UpdateBranchConfigurationRequestDTO request);
 
     BranchConfigurationOptionsResponseDTO getBranchConfigurationOptions(Long branchId);
 
-    EffectiveBranchConfigurationResponseDTO getEffectiveConfiguration(Long branchId);
+    default EffectiveBranchConfigurationResponseDTO getEffectiveConfiguration(Long branchId) {
+        return getEffectiveConfiguration(null, branchId);
+    }
+
+    EffectiveBranchConfigurationResponseDTO getEffectiveConfiguration(String application, Long branchId);
 }

@@ -111,10 +111,18 @@ final class DeliveryOrderMessageSupport {
     }
 
     static boolean isComplete(String message) {
+        return isComplete(message, true, true);
+    }
+
+    static boolean isComplete(String message, boolean requireShopPhoto, boolean requireCustomerSignature) {
         Set<String> flags = flags(message);
-        return flags.contains(FLAG_WEIGHMENT)
-                && flags.contains(FLAG_SHOP_PHOTO)
-                && flags.contains(FLAG_CUSTOMER_ACK);
+        if (!flags.contains(FLAG_WEIGHMENT)) {
+            return false;
+        }
+        if (requireShopPhoto && !flags.contains(FLAG_SHOP_PHOTO)) {
+            return false;
+        }
+        return !requireCustomerSignature || flags.contains(FLAG_CUSTOMER_ACK);
     }
 
     static String boundOrderId(String message) {
@@ -156,23 +164,16 @@ final class DeliveryOrderMessageSupport {
     }
 
     static String mergeCustomerPhotoKey(String existing, String orderId, String customerPhotoKey) {
-        String base = normalizeBase(existing, orderId);
-        base = upsertSegment(base, "CUST_PHOTO_KEY", sanitizeSegment(customerPhotoKey));
-        return applyCustomerAckFlag(base);
+        return mergeShopPhoto(existing, orderId, customerPhotoKey);
     }
 
     private static String applyCustomerAckFlag(String message) {
-        if (hasBothAckFiles(message)) {
+        if (!segmentValue(message, "SIG_KEY").isBlank()) {
             return upsertSegment(message, "FLAGS", joinFlags(addFlag(flags(message), FLAG_CUSTOMER_ACK)));
         }
         LinkedHashSet<String> without = new LinkedHashSet<>(flags(message));
         without.remove(FLAG_CUSTOMER_ACK);
         return upsertSegment(message, "FLAGS", joinFlags(without));
-    }
-
-    private static boolean hasBothAckFiles(String message) {
-        return !segmentValue(message, "SIG_KEY").isBlank()
-                && !segmentValue(message, "CUST_PHOTO_KEY").isBlank();
     }
 
     private static String segmentValue(String message, String key) {

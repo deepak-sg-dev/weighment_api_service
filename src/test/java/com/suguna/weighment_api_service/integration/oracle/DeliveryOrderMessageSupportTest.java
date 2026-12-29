@@ -24,6 +24,36 @@ class DeliveryOrderMessageSupportTest {
     }
 
     @Test
+    void signatureAloneSetsCustomerAck() {
+        String message = DeliveryOrderMessageSupport.mergeSignatureKey(null, "1001", "sig-key");
+        assertTrue(DeliveryOrderMessageSupport.hasCustomerAck(message));
+        assertFalse(DeliveryOrderMessageSupport.hasShopPhoto(message));
+    }
+
+    @Test
+    void customerImageUsesShopPhotoFlag() {
+        String message = DeliveryOrderMessageSupport.mergeCustomerPhotoKey(null, "1001", "shop-key");
+        assertTrue(DeliveryOrderMessageSupport.hasShopPhoto(message));
+        assertFalse(DeliveryOrderMessageSupport.hasCustomerAck(message));
+    }
+
+    @Test
+    void isComplete_whenShopPhotoDisabled_signatureCompletes() {
+        String message = DeliveryOrderMessageSupport.mergeWeighmentPayload(null, "1001", "{}");
+        message = DeliveryOrderMessageSupport.mergeSignatureKey(message, "1001", "sig-key");
+        assertTrue(DeliveryOrderMessageSupport.isComplete(message, false, true));
+        assertFalse(DeliveryOrderMessageSupport.isComplete(message, true, true));
+    }
+
+    @Test
+    void isComplete_whenSignatureDisabled_shopPhotoCompletes() {
+        String message = DeliveryOrderMessageSupport.mergeWeighmentPayload(null, "1001", "{}");
+        message = DeliveryOrderMessageSupport.mergeShopPhoto(message, "1001", "shop-key");
+        assertTrue(DeliveryOrderMessageSupport.isComplete(message, true, false));
+        assertFalse(DeliveryOrderMessageSupport.isComplete(message, true, true));
+    }
+
+    @Test
     void mergeWeighment_setsWeighmentFlag() {
         String message = DeliveryOrderMessageSupport.mergeWeighmentPayload(null, "1001", "{}");
         assertTrue(DeliveryOrderMessageSupport.hasWeighmentReceived(message));

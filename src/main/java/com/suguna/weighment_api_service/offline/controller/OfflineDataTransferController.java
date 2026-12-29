@@ -54,7 +54,7 @@ public class OfflineDataTransferController {
                            DEVICE_INFO, CONTACT_NUMBER, ANDROIDID, LINE_ID, STATUS, APPLICATION,
                            0 AS CREATED_BY,
                            SYSDATE AS CREATION_DATE,
-                           0 AS LEDGER_ID
+                           NVL(LEDGER_ID, 0) AS LEDGER_ID
                     FROM SUG_MAI_DEVICEDATA
                     WHERE UPPER(APPLICATION) = 'BRO-WEIGHMENT'
                     """,
@@ -75,6 +75,9 @@ public class OfflineDataTransferController {
                            AUTO_CAPTURE_STABLE_WEIGHT, MIN_WEIGHT_THRESHOLD, WEIGHT_TOLERANCE_TYPE,
                            WEIGHT_TOLERANCE_LIMIT, BIRD_COUNT_TOLERANCE, CRATE_TARE_TOLERANCE,
                            ENFORCE_TOLERANCE_APPROVAL, DC_SIGNING_REQUIRED, OTP_ENABLED,
+                           FARMER_OTP, TRADER_OTP, CUST_OTP, GEO_CAPTURE, FARM_PHOTO, SHOP_PHOTO,
+                           FARMER_SIGN, LIFT_SUP_SIGN, TRADER_SIGN, CUST_SIGN, DLV_SUP_SIGN,
+                           FARM_STOCK, SHOP_STOCK, TOL_CAPTURE,
                            DC_PRINTING_STYLE, NXINFO_PASSWORD_HASH, SALES_HEAD_PWD_HASH,
                            GPS_MANDATORY, GPS_VARIANCE_LIMIT, MANUAL_SCHEDULING,
                            SCHEDULE_LIMITING_HOURS, ACTIVE, REMARKS, CREATED_AT,
@@ -89,6 +92,9 @@ public class OfflineDataTransferController {
                             "auto_capture_stable_weight", "min_weight_threshold", "weight_tolerance_type",
                             "weight_tolerance_limit", "bird_count_tolerance", "crate_tare_tolerance",
                             "enforce_tolerance_approval", "dc_signing_required", "otp_enabled",
+                            "farmer_otp", "trader_otp", "cust_otp", "geo_capture", "farm_photo", "shop_photo",
+                            "farmer_sign", "lift_sup_sign", "trader_sign", "cust_sign", "dlv_sup_sign",
+                            "farm_stock", "shop_stock", "tol_capture",
                             "dc_printing_style", "nxinfo_password_hash", "sales_head_pwd_hash",
                             "gps_mandatory", "gps_variance_limit", "manual_scheduling",
                             "schedule_limiting_hours", "active", "remarks", "created_at",
@@ -155,6 +161,30 @@ public class OfflineDataTransferController {
                     List.of(
                             "id", "user_id", "branch_id", "status", "created_at", "created_by",
                             "updated_at", "updated_by"
+                    ),
+                    true
+            );
+
+            case "modules", "module-master" -> transferService.transferTable(
+                    """
+                    SELECT MODULE_ID, MODULE_CODE, MODULE_NAME, DISPLAY_ORDER, APP_CODE, ACTIVE_FLAG
+                    FROM SUG_MAI_APP_MODULE_MASTER
+                    """,
+                    "tbl_app_module_master",
+                    List.of("module_id", "module_code", "module_name", "display_order", "app_code", "active_flag"),
+                    true
+            );
+
+            case "supervisor-modules" -> transferService.transferTable(
+                    """
+                    SELECT SUPERVISOR_CODE, MODULE_ID, LEDGER_ID, ACTIVE_FLAG,
+                           CREATED_DATE, UPDATED_DATE, CREATED_BY, UPDATED_BY
+                    FROM SUG_MAI_APP_SUPERVISOR_MODULE
+                    """,
+                    "tbl_app_supervisor_module",
+                    List.of(
+                            "supervisor_code", "module_id", "ledger_id", "active_flag",
+                            "created_date", "updated_date", "created_by", "updated_by"
                     ),
                     true
             );

@@ -4,6 +4,7 @@ import com.suguna.weighment_api_service.admin.dtos.requests.UpdateBranchConfigur
 import com.suguna.weighment_api_service.admin.dtos.requests.UpdateCompanyConfigurationRequestDTO;
 import com.suguna.weighment_api_service.admin.dtos.requests.UpdateRegionConfigurationRequestDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.*;
+import com.suguna.weighment_api_service.admin.services.AdminConfigWorkflowSupport;
 import com.suguna.weighment_api_service.admin.services.ConfigurationService;
 import com.suguna.weighment_api_service.offline.ConditionalOnOfflineEnabled;
 import com.suguna.weighment_api_service.offline.entity.OfflineAdminConfig;
@@ -42,7 +43,8 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional(value = "offlineTransactionManager", readOnly = true)
-    public CompanyConfigurationResponseDTO getCompanyConfiguration() {
+    public CompanyConfigurationResponseDTO getCompanyConfiguration(String application) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         CompanyConfigurationResponseDTO dto = new CompanyConfigurationResponseDTO();
 
         dto.setCompanyShortName("SFPL");
@@ -70,7 +72,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
         OfflineAdminConfig cfg = adminConfigRepository
                 .findFirstByApplicationAndRegionIdIsNullAndBranchIdIsNullAndActiveOrderByIdDesc(
-                        APPLICATION, ACTIVE_FLAG)
+                        app, ACTIVE_FLAG)
                 .orElse(null);
 
         if (cfg != null) {
@@ -91,6 +93,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
             dto.setEnforceToleranceApproval(toBoolean(cfg.getEnforceToleranceApproval()));
             dto.setDcSigningRequired(toBoolean(cfg.getDcSigningRequired()));
             dto.setOtpEnabled(toBoolean(cfg.getOtpEnabled()));
+            AdminConfigWorkflowSupport.copyToCompany(dto, cfg);
             dto.setDcPrintingStyle(cfg.getDcPrintingStyle());
             dto.setGpsMandatory(toBoolean(cfg.getGpsMandatory()));
             dto.setGpsVarianceLimit(cfg.getGpsVarianceLimit());
@@ -116,11 +119,12 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional("offlineTransactionManager")
-    public UpdateResponseDTO updateCompanyConfiguration(UpdateCompanyConfigurationRequestDTO request) {
+    public UpdateResponseDTO updateCompanyConfiguration(String application, UpdateCompanyConfigurationRequestDTO request) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         OfflineAdminConfig cfg = adminConfigRepository
                 .findFirstByApplicationAndRegionIdIsNullAndBranchIdIsNullAndActiveOrderByIdDesc(
-                        APPLICATION, ACTIVE_FLAG)
-                .orElseGet(() -> createNewConfigEntity(null, null, request.getUpdatedBy()));
+                        app, ACTIVE_FLAG)
+                .orElseGet(() -> createNewConfigEntity(app, null, null, request.getUpdatedBy()));
 
         applyCommonUpdates(
                 cfg,
@@ -151,6 +155,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
                 request.getRemarks(),
                 request.getUpdatedBy()
         );
+        AdminConfigWorkflowSupport.applyCompany(cfg, request);
 
         adminConfigRepository.save(cfg);
 
@@ -165,7 +170,8 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional(value = "offlineTransactionManager", readOnly = true)
-    public List<RegionConfigurationResponseDTO> getRegions() {
+    public List<RegionConfigurationResponseDTO> getRegions(String application) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         List<OfflineOrganization> branches = repository.findByDivisionNameIgnoreCaseAndRegionIdIsNotNull(DIVISION);
 
         Map<Long, List<OfflineOrganization>> groupedByRegion = branches.stream()
@@ -179,7 +185,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
                     OfflineOrganization sample = regionBranches.get(0);
                     OfflineAdminConfig cfg = adminConfigRepository
                             .findFirstByApplicationAndRegionIdAndBranchIdIsNullAndActiveOrderByIdDesc(
-                                    APPLICATION, regionId, ACTIVE_FLAG)
+                                    app, regionId, ACTIVE_FLAG)
                             .orElse(null);
 
                     return mapRegionDto(sample, (long) regionBranches.size(), cfg);
@@ -191,7 +197,8 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional(value = "offlineTransactionManager", readOnly = true)
-    public RegionConfigurationResponseDTO getRegionConfiguration(Long regionId) {
+    public RegionConfigurationResponseDTO getRegionConfiguration(String application, Long regionId) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         List<OfflineOrganization> regionBranches = repository.findByDivisionNameIgnoreCaseAndRegionId(DIVISION, regionId);
         if (regionBranches.isEmpty()) {
             throw new RuntimeException("Region not found: " + regionId);
@@ -203,14 +210,16 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
         OfflineAdminConfig cfg = adminConfigRepository
                 .findFirstByApplicationAndRegionIdAndBranchIdIsNullAndActiveOrderByIdDesc(
-                        APPLICATION, regionId, ACTIVE_FLAG)
+                        app, regionId, ACTIVE_FLAG)
                 .orElse(null);
 
         return mapRegionDto(regionBranches.get(0), activeBranchCount, cfg);
     }
     @Override
     @Transactional("offlineTransactionManager")
-    public UpdateResponseDTO updateRegionConfiguration(Long regionId, UpdateRegionConfigurationRequestDTO request) {
+    public UpdateResponseDTO updateRegionConfiguration(
+            String application, Long regionId, UpdateRegionConfigurationRequestDTO request) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         List<OfflineOrganization> regionBranches = repository.findByDivisionNameIgnoreCaseAndRegionId(DIVISION, regionId);
         if (regionBranches.isEmpty()) {
             throw new RuntimeException("Region not found: " + regionId);
@@ -218,8 +227,8 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
         OfflineAdminConfig cfg = adminConfigRepository
                 .findFirstByApplicationAndRegionIdAndBranchIdIsNullAndActiveOrderByIdDesc(
-                        APPLICATION, regionId, ACTIVE_FLAG)
-                .orElseGet(() -> createNewConfigEntity(regionId, null, request.getUpdatedBy()));
+                        app, regionId, ACTIVE_FLAG)
+                .orElseGet(() -> createNewConfigEntity(app, regionId, null, request.getUpdatedBy()));
 
         applyCommonUpdates(
                 cfg,
@@ -250,6 +259,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
                 request.getRemarks(),
                 request.getUpdatedBy()
         );
+        AdminConfigWorkflowSupport.applyRegion(cfg, request);
 
         adminConfigRepository.save(cfg);
 
@@ -264,13 +274,14 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional(value = "offlineTransactionManager", readOnly = true)
-    public BranchConfigurationResponseDTO getBranchConfiguration(Long branchId) {
+    public BranchConfigurationResponseDTO getBranchConfiguration(String application, Long branchId) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         OfflineOrganization branch = repository.findByBranchId(branchId)
                 .orElseThrow(() -> new RuntimeException("Branch not found"));
 
         OfflineAdminConfig cfg = adminConfigRepository
                 .findFirstByApplicationAndBranchIdAndActiveOrderByIdDesc(
-                        APPLICATION, branchId, ACTIVE_FLAG)
+                        app, branchId, ACTIVE_FLAG)
                 .orElse(null);
 
         BranchConfigurationResponseDTO dto = new BranchConfigurationResponseDTO();
@@ -317,6 +328,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
             dto.setEnforceToleranceApproval(toBoolean(cfg.getEnforceToleranceApproval()));
             dto.setDcSigningRequired(toBoolean(cfg.getDcSigningRequired()));
             dto.setOtpEnabled(toBoolean(cfg.getOtpEnabled()));
+            AdminConfigWorkflowSupport.copyToBranch(dto, cfg);
             dto.setDcPrintingStyle(cfg.getDcPrintingStyle());
             dto.setGpsMandatory(toBoolean(cfg.getGpsMandatory()));
             dto.setGpsVarianceLimit(cfg.getGpsVarianceLimit());
@@ -335,14 +347,16 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional("offlineTransactionManager")
-    public UpdateResponseDTO updateBranchConfiguration(Long branchId, UpdateBranchConfigurationRequestDTO request) {
+    public UpdateResponseDTO updateBranchConfiguration(
+            String application, Long branchId, UpdateBranchConfigurationRequestDTO request) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         OfflineOrganization branch = repository.findByBranchId(branchId)
                 .orElseThrow(() -> new RuntimeException("Branch not found"));
 
         OfflineAdminConfig cfg = adminConfigRepository
                 .findFirstByApplicationAndBranchIdAndActiveOrderByIdDesc(
-                        APPLICATION, branchId, ACTIVE_FLAG)
-                .orElseGet(() -> createNewConfigEntity(branch.getRegionId(), branchId, request.getUpdatedBy()));
+                        app, branchId, ACTIVE_FLAG)
+                .orElseGet(() -> createNewConfigEntity(app, branch.getRegionId(), branchId, request.getUpdatedBy()));
 
         if (cfg.getRegionId() == null && branch.getRegionId() != null) {
             cfg.setRegionId(branch.getRegionId());
@@ -377,6 +391,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
                 request.getRemarks(),
                 request.getUpdatedBy()
         );
+        AdminConfigWorkflowSupport.applyBranch(cfg, request);
 
         adminConfigRepository.save(cfg);
 
@@ -399,25 +414,26 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     @Transactional(value = "offlineTransactionManager", readOnly = true)
-    public EffectiveBranchConfigurationResponseDTO getEffectiveConfiguration(Long branchId) {
+    public EffectiveBranchConfigurationResponseDTO getEffectiveConfiguration(String application, Long branchId) {
+        String app = AdminConfigWorkflowSupport.resolveApplication(application);
         OfflineOrganization branch = repository.findByBranchId(branchId)
                 .orElseThrow(() -> new RuntimeException("Branch not found"));
 
         OfflineAdminConfig companyCfg = adminConfigRepository
                 .findFirstByApplicationAndRegionIdIsNullAndBranchIdIsNullAndActiveOrderByIdDesc(
-                        APPLICATION, ACTIVE_FLAG)
+                        app, ACTIVE_FLAG)
                 .orElse(null);
 
         OfflineAdminConfig regionCfg = branch.getRegionId() != null
                 ? adminConfigRepository
                 .findFirstByApplicationAndRegionIdAndBranchIdIsNullAndActiveOrderByIdDesc(
-                        APPLICATION, branch.getRegionId(), ACTIVE_FLAG)
+                        app, branch.getRegionId(), ACTIVE_FLAG)
                 .orElse(null)
                 : null;
 
         OfflineAdminConfig branchCfg = adminConfigRepository
                 .findFirstByApplicationAndBranchIdAndActiveOrderByIdDesc(
-                        APPLICATION, branchId, ACTIVE_FLAG)
+                        app, branchId, ACTIVE_FLAG)
                 .orElse(null);
 
         Map<String, Object> effective = new LinkedHashMap<>();
@@ -467,6 +483,8 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
                 OfflineAdminConfig::getManualScheduling, false);
         resolveValue("scheduleLimitingHours", effective, sources, branchCfg, regionCfg, companyCfg,
                 OfflineAdminConfig::getScheduleLimitingHours, 0);
+        AdminConfigWorkflowSupport.resolveEffectiveOffline(
+                effective, sources, branchCfg, regionCfg, companyCfg, this::resolveBoolValue);
 
         EffectiveBranchConfigurationResponseDTO dto = new EffectiveBranchConfigurationResponseDTO();
         dto.setBranchId(branchId);
@@ -479,9 +497,9 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
     // HELPER METHODS
     // =========================================================================
 
-    private OfflineAdminConfig createNewConfigEntity(Long regionId, Long branchId, Long userId) {
+    private OfflineAdminConfig createNewConfigEntity(String application, Long regionId, Long branchId, Long userId) {
         OfflineAdminConfig entity = new OfflineAdminConfig();
-        entity.setApplication(APPLICATION);
+        entity.setApplication(application);
         entity.setRegionId(regionId);
         entity.setBranchId(branchId);
         entity.setActive(ACTIVE_FLAG);
@@ -536,7 +554,6 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
         if (crateTareTolerance != null) cfg.setCrateTareTolerance(crateTareTolerance);
         if (enforceToleranceApproval != null) cfg.setEnforceToleranceApproval(toFlag(enforceToleranceApproval));
         if (dcSigningRequired != null) cfg.setDcSigningRequired(toFlag(dcSigningRequired));
-        if (otpEnabled != null) cfg.setOtpEnabled(toFlag(otpEnabled));
         if (dcPrintingStyle != null) cfg.setDcPrintingStyle(dcPrintingStyle);
         if (nxinfoPassword != null && !nxinfoPassword.isBlank()) {
             cfg.setNxinfoPasswordHash(passwordEncoder.encode(nxinfoPassword));
@@ -586,6 +603,7 @@ public class OfflineConfigurationServiceImpl implements ConfigurationService {
             dto.setEnforceToleranceApproval(toBoolean(cfg.getEnforceToleranceApproval()));
             dto.setDcSigningRequired(toBoolean(cfg.getDcSigningRequired()));
             dto.setOtpEnabled(toBoolean(cfg.getOtpEnabled()));
+            AdminConfigWorkflowSupport.copyToRegion(dto, cfg);
             dto.setDcPrintingStyle(cfg.getDcPrintingStyle());
             dto.setGpsMandatory(toBoolean(cfg.getGpsMandatory()));
             dto.setGpsVarianceLimit(cfg.getGpsVarianceLimit());

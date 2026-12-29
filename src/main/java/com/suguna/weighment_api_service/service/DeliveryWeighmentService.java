@@ -152,37 +152,40 @@ public class DeliveryWeighmentService {
             MultipartFile signature,
             MultipartFile customerPhoto,
             Instant signedAt) {
-        if (signature == null || signature.isEmpty()) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "signature is required");
-        }
-        if (customerPhoto == null || customerPhoto.isEmpty()) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "customerPhoto is required");
+        boolean hasSignature = signature != null && !signature.isEmpty();
+        boolean hasCustomerImage = customerPhoto != null && !customerPhoto.isEmpty();
+        if (!hasSignature && !hasCustomerImage) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "signature or customerPhoto is required");
         }
         RetailScheduleContext schedule = loadSchedule(supervisor, scheduleId);
 
-        var signatureUploaded = imageUploadService.upload(
-                supervisor,
-                scheduleId,
-                WeighmentImageCategory.CUST_SIGN,
-                orderId,
-                null,
-                List.of(signature),
-                signedAt,
-                false);
-        var customerUploaded = imageUploadService.upload(
-                supervisor,
-                scheduleId,
-                WeighmentImageCategory.CUSTOMER,
-                orderId,
-                null,
-                List.of(customerPhoto),
-                signedAt,
-                false);
-
-        String signatureKey = signatureUploaded.getPhoto().getFileKey();
-        String customerKey = customerUploaded.getPhoto().getFileKey();
-        deliveryWeighmentRepository.recordCustomerAcknowledgement(
-                schedule, orderId, signatureKey, customerKey);
+        String signatureKey = null;
+        if (hasSignature) {
+            var signatureUploaded = imageUploadService.upload(
+                    supervisor,
+                    scheduleId,
+                    WeighmentImageCategory.CUST_SIGN,
+                    orderId,
+                    null,
+                    List.of(signature),
+                    signedAt,
+                    false);
+            signatureKey = signatureUploaded.getPhoto().getFileKey();
+            deliveryWeighmentRepository.recordSignaturePhoto(schedule, orderId, signatureKey);
+        }
+        String customerKey = null;
+        if (hasCustomerImage) {
+            var customerUploaded = imageUploadService.upload(
+                    supervisor,
+                    scheduleId,
+                    WeighmentImageCategory.SHOP,
+                    orderId,
+                    null,
+                    List.of(customerPhoto),
+                    signedAt,
+                    false);
+            customerKey = customerUploaded.getPhoto().getFileKey();
+        }
 
         return DeliveryCustomerAcknowledgementResponse.builder()
                 .success(true)

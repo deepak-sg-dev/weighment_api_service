@@ -216,7 +216,7 @@ public class ScheduleDcDocumentService {
             print.setPlaceOfSupply(firstNonBlank(customer.getState(), branch.getState()));
         }
 
-        List<WeighmentDcLineDto> lines = mapLines(stored, WeighmentDcResponse.TYPE_DELIVERY.equals(documentType));
+        List<WeighmentDcLineDto> lines = mapLines(stored, true);
         WeighmentDcTotalsDto totals = totalsFrom(header, lines);
 
         WeighmentDcResponse.WeighmentDcResponseBuilder builder = WeighmentDcResponse.builder()

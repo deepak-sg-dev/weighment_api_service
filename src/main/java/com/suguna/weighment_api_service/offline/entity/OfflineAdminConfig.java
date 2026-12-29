@@ -79,6 +79,48 @@ public class OfflineAdminConfig {
     @Column(name = "otp_enabled", length = 1)
     private String otpEnabled;
 
+    @Column(name = "farmer_otp", length = 1)
+    private String farmerOtp;
+
+    @Column(name = "trader_otp", length = 1)
+    private String traderOtp;
+
+    @Column(name = "cust_otp", length = 1)
+    private String custOtp;
+
+    @Column(name = "geo_capture", length = 1)
+    private String geoCapture;
+
+    @Column(name = "farm_photo", length = 1)
+    private String farmPhoto;
+
+    @Column(name = "shop_photo", length = 1)
+    private String shopPhoto;
+
+    @Column(name = "farmer_sign", length = 1)
+    private String farmerSign;
+
+    @Column(name = "lift_sup_sign", length = 1)
+    private String liftSupSign;
+
+    @Column(name = "trader_sign", length = 1)
+    private String traderSign;
+
+    @Column(name = "cust_sign", length = 1)
+    private String custSign;
+
+    @Column(name = "dlv_sup_sign", length = 1)
+    private String dlvSupSign;
+
+    @Column(name = "farm_stock", length = 1)
+    private String farmStock;
+
+    @Column(name = "shop_stock", length = 1)
+    private String shopStock;
+
+    @Column(name = "tol_capture", length = 1)
+    private String tolCapture;
+
     @Column(name = "dc_printing_style", length = 64)
     private String dcPrintingStyle;
 

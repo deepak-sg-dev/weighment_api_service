@@ -88,4 +88,12 @@ public class MasterController {
 
         return resolveService(dbMode).getRegions();
     }
+
+    @GetMapping("/modules")
+    public ResponseEntity<List<ModuleDropdownDTO>> getModules(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode) {
+
+        return ResponseEntity.ok(
+                resolveService(dbMode).getModules());
+    }
 }

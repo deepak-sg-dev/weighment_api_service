@@ -33,8 +33,9 @@ public class ConfigurationController {
 
     @GetMapping("/company")
     public CompanyConfigurationResponseDTO getCompanyConfiguration(
-            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode) {
-        return resolveService(dbMode).getCompanyConfiguration();
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application) {
+        return resolveService(dbMode).getCompanyConfiguration(application);
     }
 
     @GetMapping("/company/options")
@@ -46,46 +47,53 @@ public class ConfigurationController {
     @PatchMapping("/company")
     public UpdateResponseDTO updateCompanyConfiguration(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application,
             @RequestBody(required = false) UpdateCompanyConfigurationRequestDTO request) {
         return resolveService(dbMode).updateCompanyConfiguration(
+                application,
                 request != null ? request : new UpdateCompanyConfigurationRequestDTO()
         );
     }
 
     @GetMapping("/regions")
     public List<RegionConfigurationResponseDTO> getRegions(
-            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode) {
-        return resolveService(dbMode).getRegions();
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application) {
+        return resolveService(dbMode).getRegions(application);
     }
 
     @GetMapping("/regions/{regionId}")
     public RegionConfigurationResponseDTO getRegionConfiguration(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application,
             @PathVariable Long regionId) {
-        return resolveService(dbMode).getRegionConfiguration(regionId);
+        return resolveService(dbMode).getRegionConfiguration(application, regionId);
     }
 
     @PatchMapping("/regions/{regionId}")
     public UpdateResponseDTO updateRegionConfiguration(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application,
             @PathVariable Long regionId,
             @RequestBody UpdateRegionConfigurationRequestDTO request) {
-        return resolveService(dbMode).updateRegionConfiguration(regionId, request);
+        return resolveService(dbMode).updateRegionConfiguration(application, regionId, request);
     }
 
     @GetMapping("/branches/{branchId}")
     public BranchConfigurationResponseDTO getBranchConfiguration(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application,
             @PathVariable Long branchId) {
-        return resolveService(dbMode).getBranchConfiguration(branchId);
+        return resolveService(dbMode).getBranchConfiguration(application, branchId);
     }
 
     @PatchMapping("/branches/{branchId}")
     public UpdateResponseDTO updateBranchConfiguration(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application,
             @PathVariable Long branchId,
             @RequestBody UpdateBranchConfigurationRequestDTO request) {
-        return resolveService(dbMode).updateBranchConfiguration(branchId, request);
+        return resolveService(dbMode).updateBranchConfiguration(application, branchId, request);
     }
 
     @GetMapping("/branches/{branchId}/options")
@@ -98,7 +106,8 @@ public class ConfigurationController {
     @GetMapping("/branches/{branchId}/effective")
     public EffectiveBranchConfigurationResponseDTO getEffectiveConfiguration(
             @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestParam(value = "application", defaultValue = "BRO-WEIGHMENT") String application,
             @PathVariable Long branchId) {
-        return resolveService(dbMode).getEffectiveConfiguration(branchId);
+        return resolveService(dbMode).getEffectiveConfiguration(application, branchId);
     }
 }

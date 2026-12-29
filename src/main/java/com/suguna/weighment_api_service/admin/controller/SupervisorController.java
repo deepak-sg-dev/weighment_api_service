@@ -1,7 +1,9 @@
 package com.suguna.weighment_api_service.admin.controller;
 
+import com.suguna.weighment_api_service.admin.dtos.requests.SaveSupervisorModulesRequestDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorListResponseDTO;
 import com.suguna.weighment_api_service.admin.dtos.responses.SupervisorResponseDTO;
+import com.suguna.weighment_api_service.admin.dtos.responses.UpdateResponseDTO;
 import com.suguna.weighment_api_service.admin.response.ApiResponse;
 import com.suguna.weighment_api_service.admin.response.Response;
 import com.suguna.weighment_api_service.admin.services.SupervisorService;
@@ -59,6 +61,29 @@ public class SupervisorController {
         return Response.success(
                 "Supervisor details fetched successfully",
                 resolveService(dbMode).getSupervisor(supervisorId)
+        );
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<UpdateResponseDTO>> saveSupervisorModules(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @RequestBody SaveSupervisorModulesRequestDTO request) {
+
+        return Response.success(
+                "Supervisor module mapping saved successfully",
+                resolveService(dbMode).saveSupervisorModules(request)
+        );
+    }
+
+    @PatchMapping("/{supervisorId}")
+    public ResponseEntity<ApiResponse<UpdateResponseDTO>> updateSupervisorModules(
+            @RequestHeader(value = "X-DB-Mode", defaultValue = "ONLINE") String dbMode,
+            @PathVariable String supervisorId,
+            @RequestBody SaveSupervisorModulesRequestDTO request) {
+
+        return Response.success(
+                "Supervisor module mapping updated successfully",
+                resolveService(dbMode).updateSupervisorModules(supervisorId, request)
         );
     }
 }
