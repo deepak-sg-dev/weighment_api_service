@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -80,7 +81,11 @@ public class DeviceServiceImpl implements DeviceService {
                     .collect(Collectors.toSet());
         }
 
-        Pageable pageable = PageRequest.of(page - 1, limit);
+        // Deterministic sort prevents Oracle pagination from returning duplicate rows across pages
+        Sort sort = Sort.by(Sort.Direction.DESC, "creationDate")
+                .and(Sort.by(Sort.Direction.ASC, "androidId"))
+                .and(Sort.by(Sort.Direction.ASC, "empCode"));
+        Pageable pageable = PageRequest.of(page - 1, limit, sort);
 
         Page<Device> devices = repository.findAll(
                 DeviceSpecification.filter(
@@ -282,6 +287,21 @@ public class DeviceServiceImpl implements DeviceService {
 
         Device device = repository.findFirstByAndroidId(deviceId)
                 .orElseThrow(() -> new RuntimeException("Device not found"));
+
+        // Resolve new identifier if provided in either 'deviceId' or 'imei'
+        String newIdentifier = null;
+        if (request.getDeviceId() != null && !request.getDeviceId().isBlank()) {
+            newIdentifier = request.getDeviceId().trim();
+        } else if (request.getImei() != null && !request.getImei().isBlank()) {
+            newIdentifier = request.getImei().trim();
+        }
+
+        if (newIdentifier != null && !newIdentifier.equals(device.getAndroidId())) {
+            if (repository.existsByAndroidId(newIdentifier)) {
+                throw new RuntimeException("Device Id / IMEI already exists");
+            }
+            device.setAndroidId(newIdentifier);
+        }
 
         if (request.getBranchId() != null) {
             device.setOrganizationId(BigDecimal.valueOf(request.getBranchId()));

@@ -15,6 +15,7 @@ public interface FarmerReportProjection {
     BigDecimal getWeight();
     Integer getBirds();
     BigDecimal getAvgWeight();
-    Integer getErrCount();
     String getSchDate();
+    String getScheduleNo();
+
 }

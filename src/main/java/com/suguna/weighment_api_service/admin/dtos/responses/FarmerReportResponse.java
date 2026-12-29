@@ -24,6 +24,7 @@ public class FarmerReportResponse {
     private BigDecimal weight;     // NO_OF_KGS
     private Integer birds;         // NO_OF_BIRDS
     private BigDecimal avgWeight;  // AVG_WT
-    private Integer errCount;      // ERRORCOUNT
     private String schDate;        // ORDER_DATE (dd-MM-yy)
+    private String scheduleNo;
+
 }
