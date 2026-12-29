@@ -372,10 +372,10 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             rowIdx++;
 
             String[] headers = {
-                    "Schedule Date", "Branch Name", "Supervisor", "Farm Name",
+                    "Schedule No", "Schedule Date", "Branch Name", "Supervisor", "Farm Name",
                     "Customer Code", "Customer Name", "Customer Address",
                     "Weight", "Quantity", "Delivery Status", "Delivery Date",
-                    "Download Log", "ERP Schedule Code", "Status"
+                    "Download Log", "Status"
             };
 
             Row headerRow = sheet.createRow(rowIdx++);
@@ -387,32 +387,32 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
 
             for (RetailScheduleReportResponse d : list) {
                 Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(d.getScheduleDate() != null ? d.getScheduleDate() : "");
-                row.createCell(1).setCellValue(d.getBranchName() != null ? d.getBranchName() : "");
-                row.createCell(2).setCellValue(d.getSupervisor() != null ? d.getSupervisor() : "");
-                row.createCell(3).setCellValue(d.getFarmName() != null ? d.getFarmName() : "");
-                row.createCell(4).setCellValue(d.getCustomerCode() != null ? d.getCustomerCode() : "");
-                row.createCell(5).setCellValue(d.getCustomerName() != null ? d.getCustomerName() : "");
-                row.createCell(6).setCellValue(d.getCustomerAddress() != null ? d.getCustomerAddress() : "");
-                row.createCell(7).setCellValue(d.getWeight() != null ? d.getWeight().doubleValue() : 0.0);
-                row.createCell(8).setCellValue(d.getQuantity() != null ? d.getQuantity().doubleValue() : 0.0);
-                row.createCell(9).setCellValue(d.getDeliveryStatus() != null ? d.getDeliveryStatus() : "");
-                row.createCell(10).setCellValue(d.getDeliveryDate() != null ? d.getDeliveryDate() : "");
-                row.createCell(11).setCellValue(d.getDownloadLog() != null ? d.getDownloadLog() : "");
-                row.createCell(12).setCellValue(d.getErpScheduleCode() != null ? d.getErpScheduleCode() : "");
+                row.createCell(0).setCellValue(d.getErpScheduleCode() != null ? d.getErpScheduleCode() : "");
+                row.createCell(1).setCellValue(d.getScheduleDate() != null ? d.getScheduleDate() : "");
+                row.createCell(2).setCellValue(d.getBranchName() != null ? d.getBranchName() : "");
+                row.createCell(3).setCellValue(d.getSupervisor() != null ? d.getSupervisor() : "");
+                row.createCell(4).setCellValue(d.getFarmName() != null ? d.getFarmName() : "");
+                row.createCell(5).setCellValue(d.getCustomerCode() != null ? d.getCustomerCode() : "");
+                row.createCell(6).setCellValue(d.getCustomerName() != null ? d.getCustomerName() : "");
+                row.createCell(7).setCellValue(d.getCustomerAddress() != null ? d.getCustomerAddress() : "");
+                row.createCell(8).setCellValue(d.getWeight() != null ? d.getWeight().doubleValue() : 0.0);
+                row.createCell(9).setCellValue(d.getQuantity() != null ? d.getQuantity().doubleValue() : 0.0);
+                row.createCell(10).setCellValue(d.getDeliveryStatus() != null ? d.getDeliveryStatus() : "");
+                row.createCell(11).setCellValue(d.getDeliveryDate() != null ? d.getDeliveryDate() : "");
+                row.createCell(12).setCellValue(d.getDownloadLog() != null ? d.getDownloadLog() : "");
                 row.createCell(13).setCellValue(d.getStatus() != null ? d.getStatus() : "");
             }
 
             Row totalRow = sheet.createRow(rowIdx);
-            org.apache.poi.ss.usermodel.Cell totalLbl = totalRow.createCell(6);
+            org.apache.poi.ss.usermodel.Cell totalLbl = totalRow.createCell(7);
             totalLbl.setCellValue("TOTAL");
             totalLbl.setCellStyle(boldStyle);
 
-            org.apache.poi.ss.usermodel.Cell totalWtCell = totalRow.createCell(7);
+            org.apache.poi.ss.usermodel.Cell totalWtCell = totalRow.createCell(8);
             totalWtCell.setCellValue(totalWeight.doubleValue());
             totalWtCell.setCellStyle(boldStyle);
 
-            org.apache.poi.ss.usermodel.Cell totalQtyCell = totalRow.createCell(8);
+            org.apache.poi.ss.usermodel.Cell totalQtyCell = totalRow.createCell(9);
             totalQtyCell.setCellValue(totalQuantity.doubleValue());
             totalQtyCell.setCellStyle(boldStyle);
 
@@ -462,8 +462,24 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             table.setWidthPercentage(100);
             table.setHeaderRows(1);
             table.setSplitRows(false);
-            table.setWidths(new float[]{2.3f, 2.2f, 2.8f, 2.5f, 1.8f, 3.2f, 3.8f, 1.5f, 1.5f, 1.8f, 2.1f, 2.6f, 2.0f, 1.6f});
+            table.setWidths(new float[]{
+                    2.0f, // Schedule No
+                    2.3f, // Schedule Date
+                    2.2f, // Branch Name
+                    2.8f, // Supervisor
+                    2.5f, // Farm Name
+                    1.8f, // Cust Code
+                    3.2f, // Customer Name
+                    3.8f, // Customer Address
+                    1.5f, // Weight
+                    1.5f, // Quantity
+                    1.8f, // Delivery Status
+                    2.1f, // Delivery Date
+                    2.6f, // Download Log
+                    1.6f  // Status
+            });
 
+            table.addCell(PdfTableUtil.headerCellLeft("Schedule No"));
             table.addCell(PdfTableUtil.headerCellLeft("Schedule Date"));
             table.addCell(PdfTableUtil.headerCellLeft("Branch Name"));
             table.addCell(PdfTableUtil.headerCellLeft("Supervisor"));
@@ -476,7 +492,6 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
             table.addCell(PdfTableUtil.headerCellLeft("Delivery Status"));
             table.addCell(PdfTableUtil.headerCellLeft("Delivery Date"));
             table.addCell(PdfTableUtil.headerCellLeft("Download Log"));
-            table.addCell(PdfTableUtil.headerCellLeft("ERP Schedule Code"));
             table.addCell(PdfTableUtil.headerCellLeft("Status"));
 
             Color evenBg = new Color(250, 250, 250);
@@ -486,6 +501,7 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 RetailScheduleReportResponse d = list.get(i);
                 Color rowBg = (i % 2 == 0) ? evenBg : oddBg;
 
+                table.addCell(PdfTableUtil.dataCell(d.getErpScheduleCode(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getScheduleDate(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getBranchName(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getSupervisor(), rowBg));
@@ -498,20 +514,19 @@ public class RetailScheduleReport_1ServiceImpl implements RetailScheduleReport_1
                 table.addCell(PdfTableUtil.dataCell(d.getDeliveryStatus(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getDeliveryDate(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getDownloadLog(), rowBg));
-                table.addCell(PdfTableUtil.dataCell(d.getErpScheduleCode(), rowBg));
                 table.addCell(PdfTableUtil.dataCell(d.getStatus(), rowBg));
             }
 
             Color totalBg = new Color(240, 240, 240);
             PdfPCell totalLabel = PdfTableUtil.dataCell("TOTAL", totalBg);
-            totalLabel.setColspan(7);
+            totalLabel.setColspan(8);
             table.addCell(totalLabel);
 
             table.addCell(PdfTableUtil.dataCellRight(totalWeight.toPlainString(), totalBg));
             table.addCell(PdfTableUtil.dataCellRight(totalQuantity.toPlainString(), totalBg));
 
             PdfPCell remainingSpacer = PdfTableUtil.dataCell("", totalBg);
-            remainingSpacer.setColspan(5);
+            remainingSpacer.setColspan(4);
             table.addCell(remainingSpacer);
 
             document.add(table);
