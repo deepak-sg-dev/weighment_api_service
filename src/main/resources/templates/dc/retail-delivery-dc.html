@@ -12,24 +12,30 @@
             margin: 0;
             padding: 4px 2px;
         }
+        .slip { width: 420px; }
         .title { font-weight: bold; }
-        .sep { border-top: 1px dashed #000; margin: 6px 0; }
+        .sep { border-top: 1px dashed #000; margin: 6px 0; width: 100%; }
         .block { margin: 0; line-height: 1.35; }
         table.meta { width: 100%; border-collapse: collapse; }
         table.meta td { padding: 0; vertical-align: top; }
         table.meta td.lbl { width: 92px; }
-        table.rows { width: 100%; border-collapse: collapse; margin-top: 2px; }
-        table.rows th, table.rows td { padding: 1px 3px; text-align: right; }
-        table.rows th.no, table.rows td.no { text-align: left; width: 12%; }
-        table.rows th.cat, table.rows td.cat { text-align: left; }
+        table.rows { width: 360px; border-collapse: collapse; margin-top: 2px; }
+        table.rows th, table.rows td { padding: 1px 6px 1px 0; text-align: right; }
+        table.rows th.no, table.rows td.no, table.rows td.lbl { text-align: left; width: 52px; }
+        table.rows th.nob, table.rows td.nob { width: 48px; }
+        table.rows th.wt, table.rows td.wt { width: 62px; }
+        table.rows th.avg, table.rows td.avg { width: 58px; }
+        table.rows th.diff, table.rows td.diff { width: 52px; }
+        table.rows th.cat, table.rows td.cat { text-align: left; width: 88px; }
         table.rows thead { display: table-header-group; }
         table.rows tr { page-break-inside: avoid; }
-        .signs { width: 100%; margin-top: 18px; }
+        .signs { width: 360px; margin-top: 18px; }
         .signs td { width: 50%; }
         .footer { margin-top: 10px; page-break-inside: avoid; }
     </style>
 </head>
 <body>
+<div class="slip">
 <div class="title" th:text="${dc.title}">Delivery Challan cum Live Bird Weighment Slip</div>
 <div class="block" th:text="${dc.regionCompany}">MH-SUGUNA FOODS PRIVATE LIMITED</div>
 <div class="sep"></div>
@@ -73,26 +79,35 @@
     <thead>
     <tr>
         <th class="no">No.</th>
-        <th>NOB</th>
-        <th>Weight</th>
-        <th>Avg.Wt</th>
-        <th>Diff.</th>
+        <th class="nob">NOB</th>
+        <th class="wt">Weight</th>
+        <th class="avg">Avg.Wt</th>
+        <th class="diff">Diff.</th>
         <th class="cat">Category</th>
     </tr>
     </thead>
     <tbody>
     <tr th:each="line : ${dc.lines}">
         <td class="no" th:text="${line.sequence}">1.</td>
-        <td th:text="${line.birds}">12</td>
-        <td th:text="${line.weight}">32.41</td>
-        <td th:text="${line.averageWeight}">2.70</td>
-        <td th:text="${line.difference}">-</td>
+        <td class="nob" th:text="${line.birds}">12</td>
+        <td class="wt" th:text="${line.weight}">32.41</td>
+        <td class="avg" th:text="${line.averageWeight}">2.70</td>
+        <td class="diff" th:text="${line.difference}">-</td>
         <td class="cat" th:text="${line.category}">Normal</td>
     </tr>
     </tbody>
 </table>
 <div class="sep"></div>
-<div class="block">Total           <span th:text="${dc.totalBirds}">0</span>     <span th:text="${dc.totalWeight}">0.00</span></div>
+<table class="rows">
+    <tr>
+        <td class="lbl">Total</td>
+        <td class="nob" th:text="${dc.totalBirds}">0</td>
+        <td class="wt" th:text="${dc.totalWeight}">0.00</td>
+        <td class="avg"></td>
+        <td class="diff"></td>
+        <td class="cat"></td>
+    </tr>
+</table>
 <div class="sep"></div>
 <div class="block">Net wt.      <span th:text="${dc.netWeight}">0.00 KG</span></div>
 <div class="block">Avg. wt.     <span th:text="${dc.avgWeight}">0.00 KG</span></div>
@@ -108,16 +123,17 @@
 <div class="block">BANK Account No: <span th:text="${dc.bankAccountNo}">-</span></div>
 <div class="block">BANK IFSC: <span th:text="${dc.bankIfsc}">-</span></div>
 <div class="sep"></div>
-<div class="block" th:text="${dc.registeredOfficeLine1}">Registered office</div>
-<div class="block" th:text="${dc.registeredOfficeLine2}">Phone</div>
-<div class="block" th:text="${dc.registeredOfficeLine3}">Email</div>
-<div class="sep"></div>
 <table class="signs">
     <tr>
         <td>Seal</td>
         <td>Sign</td>
     </tr>
 </table>
+<div class="sep"></div>
+<div class="block" th:text="${dc.registeredOfficeLine1}">Registered office</div>
+<div class="block" th:text="${dc.registeredOfficeLine2}">Phone</div>
+<div class="block" th:text="${dc.registeredOfficeLine3}">Email</div>
 <div class="footer">App Version: <span th:text="${dc.appVersion}">v1.0.0</span></div>
+</div>
 </body>
 </html>

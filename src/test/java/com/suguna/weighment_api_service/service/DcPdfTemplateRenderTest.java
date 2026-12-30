@@ -42,6 +42,8 @@ class DcPdfTemplateRenderTest {
         assertTrue(breederHtml.contains("Server DC No."));
         assertTrue(breederHtml.contains("345942"));
         assertTrue(breederHtml.contains("Lame Bird Weighments"));
+        assertTrue(breederHtml.contains("class=\"nob\""));
+        assertTrue(breederHtml.indexOf("Trader") < breederHtml.indexOf("Registered office"));
         byte[] breederPdf = renderer.render(breederHtml);
         assertTrue(new String(breederPdf, 0, 4, StandardCharsets.ISO_8859_1).startsWith("%PDF"));
     }

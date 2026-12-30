@@ -12,23 +12,28 @@
             margin: 0;
             padding: 4px 2px;
         }
+        .slip { width: 420px; }
         .title { font-weight: bold; }
-        .sep { border-top: 1px dashed #000; margin: 6px 0; }
+        .sep { border-top: 1px dashed #000; margin: 6px 0; width: 100%; }
         .block { margin: 0; line-height: 1.35; }
         table.meta { width: 100%; border-collapse: collapse; }
         table.meta td { padding: 0; vertical-align: top; }
         table.meta td.lbl { width: 130px; }
-        table.rows { width: 100%; border-collapse: collapse; margin-top: 2px; }
-        table.rows th, table.rows td { padding: 1px 6px; text-align: right; }
-        table.rows th.no, table.rows td.no { text-align: left; width: 20%; }
+        table.rows { width: 240px; border-collapse: collapse; margin-top: 2px; }
+        table.rows th, table.rows td { padding: 1px 8px 1px 0; text-align: right; }
+        table.rows th.no, table.rows td.no, table.rows td.lbl { text-align: left; width: 78px; }
+        table.rows th.nob, table.rows td.nob { width: 70px; }
+        table.rows th.wt, table.rows td.wt { width: 92px; }
         table.rows thead { display: table-header-group; }
         table.rows tr { page-break-inside: avoid; }
-        table.signs { width: 100%; margin-top: 10px; border-collapse: collapse; }
+        .subhead { width: 240px; text-align: center; margin-top: 2px; }
+        table.signs { width: 360px; margin-top: 10px; border-collapse: collapse; }
         table.signs td { width: 33%; vertical-align: top; padding-top: 4px; }
-        .office { margin-top: 10px; page-break-inside: avoid; }
+        .office { margin-top: 14px; page-break-inside: avoid; }
     </style>
 </head>
 <body>
+<div class="slip">
 <div class="title" th:text="${dc.title}">Delivery Challan cum Live Bird Weighment Slip</div>
 <div class="block" th:text="${dc.regionCompany}">AS-SUGUNA FOODS PRIVATE LIMITED</div>
 <div class="block" th:text="${dc.branchName}">Branch</div>
@@ -64,29 +69,57 @@
     <thead>
     <tr>
         <th class="no">No.</th>
-        <th>NOB</th>
-        <th>Weight</th>
+        <th class="nob">NOB</th>
+        <th class="wt">Weight</th>
     </tr>
     </thead>
     <tbody>
     <tr th:each="line : ${dc.lines}">
         <td class="no" th:text="${line.sequence}">1</td>
-        <td th:text="${line.birds}">20</td>
-        <td th:text="${line.weight}">22.05</td>
+        <td class="nob" th:text="${line.birds}">20</td>
+        <td class="wt" th:text="${line.weight}">22.05</td>
     </tr>
     </tbody>
 </table>
 <div class="sep"></div>
-<div class="block">Total <span th:text="${dc.totalBirds}">0</span> <span th:text="${dc.totalWeight}">0.00</span></div>
+<table class="rows">
+    <tr>
+        <td class="lbl">Total</td>
+        <td class="nob" th:text="${dc.totalBirds}">0</td>
+        <td class="wt" th:text="${dc.totalWeight}">0.00</td>
+    </tr>
+</table>
 <div class="sep"></div>
-<div class="block">Lame Bird Weighments</div>
-<div class="block"><span th:text="${dc.lameBirds}">0</span> <span th:text="${dc.lameWeight}">0.00</span></div>
+<div class="subhead">Lame Bird Weighments</div>
+<table class="rows">
+    <tr>
+        <td class="lbl"></td>
+        <td class="nob" th:text="${dc.lameBirds}">0</td>
+        <td class="wt" th:text="${dc.lameWeight}">0.00</td>
+    </tr>
+</table>
 <div class="sep"></div>
-<div class="block">Replacement Weighments</div>
-<div class="block"><span th:text="${dc.replacementBirds}">0</span> <span th:text="${dc.replacementWeight}">0.00</span></div>
+<div class="subhead">Replacement Weighments</div>
+<table class="rows">
+    <tr>
+        <td class="lbl"></td>
+        <td class="nob" th:text="${dc.replacementBirds}">0</td>
+        <td class="wt" th:text="${dc.replacementWeight}">0.00</td>
+    </tr>
+</table>
 <div class="sep"></div>
-<div class="block">Net wt. <span th:text="${dc.netBirds}">0</span> <span th:text="${dc.netWeight}">0.00</span></div>
-<div class="block">Avg. wt. <span th:text="${dc.avgWeight}">0.00</span></div>
+<table class="rows">
+    <tr>
+        <td class="lbl">Net wt.</td>
+        <td class="nob" th:text="${dc.netBirds}">0</td>
+        <td class="wt" th:text="${dc.netWeight}">0.00</td>
+    </tr>
+    <tr>
+        <td class="lbl">Avg. wt.</td>
+        <td class="nob"></td>
+        <td class="wt" th:text="${dc.avgWeight}">0.00</td>
+    </tr>
+</table>
 <div class="sep"></div>
 <div class="block">Error Count: <span th:text="${dc.errorAckCount}">0</span></div>
 <div class="block">Abort Count: <span th:text="${dc.bleDisconnects}">0</span></div>
@@ -115,6 +148,7 @@
     <div class="block" th:text="${dc.registeredOfficeLine1}">Registered office</div>
     <div class="block" th:text="${dc.registeredOfficeLine2}">Phone</div>
     <div class="block" th:text="${dc.registeredOfficeLine3}">Email</div>
+</div>
 </div>
 </body>
 </html>
