@@ -1,6 +1,7 @@
 package com.suguna.weighment_api_service.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.suguna.weighment_api_service.dto.weighment.schedule.DcPdfView;
@@ -8,6 +9,7 @@ import com.suguna.weighment_api_service.dto.weighment.schedule.PartyContactDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleBranchDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleCustomerDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDcDocumentDto;
+import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleDcRegisteredOfficeDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleFarmSummaryDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleSupervisorDto;
 import com.suguna.weighment_api_service.dto.weighment.schedule.ScheduleVehicleDto;
@@ -101,6 +103,38 @@ class DcPdfModelMapperTest {
         assertEquals("7086248340", view.getTraderMobile());
         assertEquals("1", view.getLines().get(0).getSequence());
         assertEquals("0 Bags", view.getFeedStock());
+    }
+
+    @Test
+    void registeredOfficeKeepsPhoneAndEmailOnSeparateTightLines() {
+        WeighmentDcResponse dc = WeighmentDcResponse.builder()
+                .scheduleId("4747482")
+                .saleType("RETAIL")
+                .print(ScheduleDcDocumentDto.builder()
+                        .registeredOffice(ScheduleDcRegisteredOfficeDto.builder()
+                                .name("SUGUNA FOODS PRIVATE LIMITED")
+                                .address("1057,Jaya Enclave,6th Floor,Avinashi Road,Coimbatore-641018.")
+                                .phone("+91 422 4073000")
+                                .fax("+91 422 4073333")
+                                .cinNo("U01222TZ1994PTC004951")
+                                .pan("AADCS0655F")
+                                .email("corporate@sugunafoods.com")
+                                .website("www.sugunafoods.com")
+                                .customerCareNo("1800 103 43 43")
+                                .text("Registered office:SUGUNA FOODS PRIVATE LIMITED,1057. Ph No:+91 422 4073000 Email:corporate@sugunafoods.com")
+                                .build())
+                        .build())
+                .lines(List.of())
+                .build();
+        DcPdfView view = mapper.toRetailDelivery(
+                new DcPrintBundle(dc, new DcPrintExtras(null, null, null, null, null)));
+        assertEquals(
+                "Registered office:SUGUNA FOODS PRIVATE LIMITED,1057,Jaya Enclave,6th Floor,Avinashi Road,Coimbatore-641018.",
+                view.getRegisteredOfficeLine1());
+        assertTrue(view.getRegisteredOfficeLine2().startsWith("Ph No:"));
+        assertTrue(view.getRegisteredOfficeLine3().startsWith("Email:"));
+        assertFalse(view.getRegisteredOfficeLine1().contains("Ph No:"));
+        assertFalse(view.getRegisteredOfficeLine1().contains("Email:"));
     }
 
     @Test

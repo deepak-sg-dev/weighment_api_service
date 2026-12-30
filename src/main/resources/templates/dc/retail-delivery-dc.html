@@ -32,6 +32,7 @@
         .signs { width: 360px; margin-top: 18px; }
         .signs td { width: 50%; }
         .footer { margin-top: 10px; page-break-inside: avoid; }
+        .office .block { line-height: 1.15; margin: 0; padding: 0; }
     </style>
 </head>
 <body>
@@ -130,9 +131,11 @@
     </tr>
 </table>
 <div class="sep"></div>
+<div class="office">
 <div class="block" th:text="${dc.registeredOfficeLine1}">Registered office</div>
 <div class="block" th:text="${dc.registeredOfficeLine2}">Phone</div>
 <div class="block" th:text="${dc.registeredOfficeLine3}">Email</div>
+</div>
 <div class="footer">App Version: <span th:text="${dc.appVersion}">v1.0.0</span></div>
 </div>
 </body>

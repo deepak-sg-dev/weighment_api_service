@@ -210,7 +210,7 @@ public class DcPdfModelMapper {
             return;
         }
         String name = firstNonBlank(office.getName(), print.getCompany());
-        String address = firstNonBlank(office.getAddress(), office.getText());
+        String address = officeAddressOnly(office);
         view.setRegisteredOfficeLine1(
                 "Registered office:" + (name == null ? "" : name) + (address == null ? "" : "," + address));
         view.setRegisteredOfficeLine2(
@@ -391,6 +391,25 @@ public class DcPdfModelMapper {
             return left;
         }
         return left + "-" + right;
+    }
+
+    private static String officeAddressOnly(ScheduleDcRegisteredOfficeDto office) {
+        String address = firstNonBlank(office.getAddress());
+        if (address != null) {
+            return address;
+        }
+        String text = office.getText();
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        int phoneAt = text.toLowerCase(Locale.ROOT).indexOf("ph no:");
+        String head = phoneAt < 0 ? text : text.substring(0, phoneAt);
+        head = head.replaceFirst("(?i)Registered office:\\s*", "").trim();
+        int comma = head.indexOf(',');
+        if (comma >= 0 && comma + 1 < head.length()) {
+            return head.substring(comma + 1).trim();
+        }
+        return head.isBlank() ? null : head;
     }
 
     private static String dash(String value) {
