@@ -101,20 +101,66 @@ public class ScheduleDcDocumentService {
                         WeighmentSubmitKeys.transactionKey(schedule.getScheduleId())),
                 DC_IO);
         CompletableFuture<DcLookups> lookupsF = loadPrintLookups(schedule);
-        return buildDc(
+        return loadLiftingDc(
+                        session, schedule, resolvedSaleType, birdType, headerF, linesF, lookupsF)
+                .dc();
+    }
+
+    /** Same lifting DC payload plus print-only header fields used by the PDF slip. */
+    public DcPrintBundle getLiftingDcPrint(AuthenticatedSupervisor session, String scheduleId) {
+        LiftingSchedule schedule = scheduleAccessService.requireLiftingForDc(session, scheduleId);
+        return getLiftingDcPrint(
+                session, schedule, retailEnrichmentService.resolveSaleType(schedule.getOrderSource()), null);
+    }
+
+    /** Lifting DC print bundle for an already loaded schedule, including breeder culls. */
+    public DcPrintBundle getLiftingDcPrint(
+            AuthenticatedSupervisor session, LiftingSchedule schedule, String saleType, String birdType) {
+        String resolvedSaleType = saleType == null || saleType.isBlank()
+                ? retailEnrichmentService.resolveSaleType(schedule.getOrderSource())
+                : saleType.trim();
+        String supervisorCode = liftingSupervisorCode(session, schedule);
+        CompletableFuture<Optional<SubmissionHeaderSnapshot>> headerF = CompletableFuture.supplyAsync(
+                () -> transactionSqlClient.findSubmissionHeader(schedule.getScheduleId(), supervisorCode), DC_IO);
+        CompletableFuture<List<StoredWeighmentDetailLine>> linesF = CompletableFuture.supplyAsync(
+                () -> weighmentDetailSqlClient.listLiftingCompleteLines(
+                        WeighmentSubmitKeys.transactionKey(schedule.getScheduleId())),
+                DC_IO);
+        DcPrintBundle bundle =
+                loadLiftingDc(session, schedule, resolvedSaleType, birdType, headerF, linesF, loadPrintLookups(schedule));
+        return new DcPrintBundle(bundle.dc(), bundle.extras(), blankToNull(schedule.getTraderMobile()));
+    }
+
+    private DcPrintBundle loadLiftingDc(
+            AuthenticatedSupervisor session,
+            LiftingSchedule schedule,
+            String saleType,
+            String birdType,
+            CompletableFuture<Optional<SubmissionHeaderSnapshot>> headerF,
+            CompletableFuture<List<StoredWeighmentDetailLine>> linesF,
+            CompletableFuture<DcLookups> lookupsF) {
+        SubmissionHeaderSnapshot header = join(headerF).orElse(null);
+        WeighmentDcResponse dc = buildDc(
                 session,
                 schedule,
-                resolvedSaleType,
+                saleType,
                 WeighmentDcResponse.TYPE_LIFTING,
                 null,
                 null,
-                join(headerF).orElse(null),
+                header,
                 join(linesF),
                 join(lookupsF),
                 birdType);
+        return new DcPrintBundle(dc, DcPrintExtras.from(header));
     }
 
     public WeighmentDcResponse getDeliveryDc(
+            AuthenticatedSupervisor session, String scheduleId, String orderId) {
+        return getDeliveryDcPrint(session, scheduleId, orderId).dc();
+    }
+
+    /** Same delivery DC payload plus print-only header fields used by the PDF slip. */
+    public DcPrintBundle getDeliveryDcPrint(
             AuthenticatedSupervisor session, String scheduleId, String orderId) {
         if (orderId == null || orderId.isBlank()) {
             throw new BadRequestException("orderId is required");
@@ -143,17 +189,19 @@ public class ScheduleDcDocumentService {
                         WeighmentSubmitKeys.deliveryTransactionKey(
                                 schedule.getScheduleId(), shop.getDeliveryId())),
                 DC_IO);
-        return buildDc(
+        SubmissionHeaderSnapshot header = join(headerF).orElse(null);
+        WeighmentDcResponse dc = buildDc(
                 session,
                 schedule,
                 saleType,
                 WeighmentDcResponse.TYPE_DELIVERY,
                 shop,
                 shop.getDeliveryId(),
-                join(headerF).orElse(null),
+                header,
                 join(linesF),
                 join(lookupsF),
                 null);
+        return new DcPrintBundle(dc, DcPrintExtras.from(header), blankToNull(schedule.getTraderMobile()));
     }
 
     private CompletableFuture<DcLookups> loadPrintLookups(LiftingSchedule schedule) {
@@ -212,6 +260,10 @@ public class ScheduleDcDocumentService {
         if (customer.getGstNo() != null) {
             print.setTraderGstNo(customer.getGstNo());
         }
+        String refId = header == null ? null : blankToNull(header.refId());
+        if (refId != null) {
+            print.setSlipNo(refId);
+        }
         if (print.getPlaceOfSupply() == null) {
             print.setPlaceOfSupply(firstNonBlank(customer.getState(), branch.getState()));
         }
@@ -223,6 +275,7 @@ public class ScheduleDcDocumentService {
                 .success(true)
                 .documentType(documentType)
                 .scheduleId(ScheduleIdSupport.normalize(schedule.getScheduleId()))
+                .refId(refId)
                 .scheduledAt(ScheduleMapper.formatScheduledAt(schedule.getScheduledAt()))
                 .saleType(saleType)
                 .birdType(headerBirdType(header, schedule, birdTypeOverride))
@@ -403,4 +456,26 @@ public class ScheduleDcDocumentService {
             Optional<PartyAddress> branchAddress,
             Optional<String> registeredOffice,
             Optional<ItemGstInfo> gst) {}
+
+    public record DcPrintBundle(WeighmentDcResponse dc, DcPrintExtras extras, String traderMobile) {
+        public DcPrintBundle(WeighmentDcResponse dc, DcPrintExtras extras) {
+            this(dc, extras, null);
+        }
+    }
+
+    public record DcPrintExtras(
+            String remarks, Integer errorCount, Integer abortCount, Timestamp vehicleIn, Timestamp vehicleOut) {
+
+        static DcPrintExtras from(SubmissionHeaderSnapshot header) {
+            if (header == null) {
+                return new DcPrintExtras(null, null, null, null, null);
+            }
+            return new DcPrintExtras(
+                    header.remarks(),
+                    header.errorCount(),
+                    header.abortCount(),
+                    header.wmStartTime(),
+                    header.vehicleOuttime());
+        }
+    }
 }

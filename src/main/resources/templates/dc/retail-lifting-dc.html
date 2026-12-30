@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Retail Lifting DC</title>
+    <style>
+        @page { size: A4; margin: 12mm 14mm; }
+        body {
+            font-family: "Courier New", Courier, monospace;
+            font-size: 11px;
+            color: #000;
+            margin: 0;
+            padding: 4px 2px;
+        }
+        .title { font-weight: bold; }
+        .sep { border-top: 1px dashed #000; margin: 6px 0; }
+        .block { margin: 0; line-height: 1.35; }
+        table.meta { width: 100%; border-collapse: collapse; }
+        table.meta td { padding: 0; vertical-align: top; }
+        table.meta td.lbl { width: 92px; }
+        table.rows { width: 100%; border-collapse: collapse; margin-top: 2px; }
+        table.rows th, table.rows td { padding: 1px 4px; text-align: right; }
+        table.rows th.no, table.rows td.no { text-align: left; width: 18%; }
+        table.rows thead { display: table-header-group; }
+        table.rows tr { page-break-inside: avoid; }
+        .signs { width: 100%; margin-top: 18px; }
+        .signs td { width: 50%; }
+        .footer { margin-top: 10px; page-break-inside: avoid; }
+    </style>
+</head>
+<body>
+<div class="title" th:text="${dc.title}">Delivery Challan cum Live Bird Weighment Slip</div>
+<div class="block" th:text="${dc.regionCompany}">MH-SUGUNA FOODS PRIVATE LIMITED</div>
+<div class="sep"></div>
+<div class="block">Branch Details</div>
+<div class="block" th:text="${dc.branchName}">Branch</div>
+<div class="block" th:text="${dc.branchAddress}">Address</div>
+<div class="block" th:text="${dc.branchCityLine}">City</div>
+<div class="sep"></div>
+<div class="block">Customer Details</div>
+<div class="block" th:text="${dc.customerName}">Customer</div>
+<div class="block" th:text="${dc.customerCode}">Code</div>
+<div class="block" th:text="${dc.customerLocation}">Location</div>
+<div class="block" th:text="${dc.customerAddress}">Address</div>
+<div class="block" th:text="${dc.customerCityLine}">City</div>
+<div class="sep"></div>
+<table class="meta">
+    <tr><td class="lbl">Farmer</td><td th:text="${dc.farmerName}">Farmer</td></tr>
+    <tr><td class="lbl"></td><td th:text="'(' + ${dc.farmerId} + ')'">(F)</td></tr>
+    <tr><td class="lbl">Mobile</td><td th:text="${dc.farmerMobile}">Mobile</td></tr>
+    <tr><td class="lbl">Site</td><td th:text="${dc.farmSite}">Site</td></tr>
+    <tr><td class="lbl">Breed/Strain</td><td th:text="${dc.breedStrain}">Breed</td></tr>
+</table>
+<div class="sep"></div>
+<div class="block">Supervisor: <span th:text="${dc.supervisorCode}">code</span></div>
+<div class="block" th:text="${dc.supervisorName}">Supervisor</div>
+<div class="sep"></div>
+<table class="meta">
+    <tr><td class="lbl">Schedule No</td><td th:text="${dc.scheduleNo}">Schedule</td></tr>
+    <tr><td class="lbl">Date</td><td th:text="${dc.scheduledAt}">Date</td></tr>
+    <tr><td class="lbl">Scale Type</td><td th:text="${dc.scaleType}">Scale</td></tr>
+    <tr><td class="lbl">Scale No</td><td th:text="${dc.scaleNo}">Scale No</td></tr>
+    <tr><td class="lbl">Vehicle No</td><td th:text="${dc.vehicleNo}">Vehicle</td></tr>
+    <tr><td class="lbl">Veh IN/OUT</td><td th:text="${dc.vehicleInOut}">IN/OUT</td></tr>
+    <tr><td class="lbl">Bird Type</td><td th:text="${dc.birdType}">Bird</td></tr>
+    <tr><td class="lbl">Planned Qty</td><td th:text="${dc.plannedQty}">Qty</td></tr>
+    <tr><td class="lbl">Driver</td><td th:text="${dc.driverName}">Driver</td></tr>
+    <tr><td class="lbl">Slip No</td><td th:text="${dc.slipNo}">Slip</td></tr>
+    <tr><td class="lbl">Lot No</td><td th:text="${dc.lotNo}">Lot</td></tr>
+    <tr><td class="lbl">HSN Code</td><td th:text="${dc.hsnCode}">HSN</td></tr>
+    <tr><td class="lbl">Tax Rate %</td><td th:text="${dc.taxRate}">Tax</td></tr>
+    <tr><td class="lbl">Start</td><td th:text="${dc.startAt}">Start</td></tr>
+    <tr><td class="lbl">End</td><td th:text="${dc.endAt}">End</td></tr>
+    <tr><td class="lbl">Feed Stock</td><td th:text="${dc.feedStock}">Feed</td></tr>
+    <tr><td class="lbl">Birds Stock</td><td th:text="${dc.birdStock}">Birds</td></tr>
+</table>
+<div class="sep"></div>
+<table class="rows">
+    <thead>
+    <tr>
+        <th class="no">No.</th>
+        <th>NOB</th>
+        <th>Weight</th>
+        <th>Avg.Wt</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="line : ${dc.lines}">
+        <td class="no" th:text="${line.sequence}">1.</td>
+        <td th:text="${line.birds}">12</td>
+        <td th:text="${line.weight}">23.12</td>
+        <td th:text="${line.averageWeight}">1.93</td>
+    </tr>
+    </tbody>
+</table>
+<div class="sep"></div>
+<div class="block">Total           <span th:text="${dc.totalBirds}">0</span>     <span th:text="${dc.totalWeight}">0.00</span></div>
+<div class="sep"></div>
+<div class="block">Net wt.      <span th:text="${dc.netWeight}">0.00 KG</span></div>
+<div class="block">Avg. wt.     <span th:text="${dc.avgWeight}">0.00 KG</span></div>
+<div class="sep"></div>
+<div class="block">Remark: <span th:text="${dc.remark}">-</span></div>
+<div class="sep"></div>
+<div class="block">Error ACK Count : <span th:text="${dc.errorAckCount}">0</span></div>
+<div class="block">BLE Disconnects : <span th:text="${dc.bleDisconnects}">0</span></div>
+<div class="sep"></div>
+<div class="sep"></div>
+<div class="block">BANK DETAILS: <span th:text="${dc.bankDetails}">-</span></div>
+<div class="block">Branch: <span th:text="${dc.bankBranch}">-</span></div>
+<div class="block">BANK Account No: <span th:text="${dc.bankAccountNo}">-</span></div>
+<div class="block">BANK IFSC: <span th:text="${dc.bankIfsc}">-</span></div>
+<div class="sep"></div>
+<div class="block" th:text="${dc.registeredOfficeLine1}">Registered office</div>
+<div class="block" th:text="${dc.registeredOfficeLine2}">Phone</div>
+<div class="block" th:text="${dc.registeredOfficeLine3}">Email</div>
+<div class="sep"></div>
+<table class="signs">
+    <tr>
+        <td>Seal</td>
+        <td>Sign</td>
+    </tr>
+</table>
+<div class="footer">App Version: <span th:text="${dc.appVersion}">v1.0.0</span></div>
+</body>
+</html>

@@ -36,6 +36,7 @@ public class UpdateBranchConfigurationRequestDTO {
     private Boolean traderOtpEnabled;
     private Boolean customerOtpEnabled;
     private Boolean geolocationCaptureRequired;
+    private Boolean vehiclePhotoRequired;
     private Boolean farmPhotoRequired;
     private Boolean shopPhotoRequired;
     private Boolean farmerSignatureRequired;

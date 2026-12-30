@@ -28,6 +28,7 @@ class AdminCfgSqlClientTest {
         assertTrue(sql.contains("C.CUST_OTP"));
         assertTrue(sql.contains("C.GEO_CAPTURE"));
         assertTrue(sql.contains("C.FARM_PHOTO"));
+        assertFalse(sql.contains("C.VEH_PHOTO"));
         assertTrue(sql.contains("C.SHOP_PHOTO"));
         assertTrue(sql.contains("C.FARMER_SIGN"));
         assertTrue(sql.contains("C.LIFT_SUP_SIGN"));
@@ -37,6 +38,13 @@ class AdminCfgSqlClientTest {
         assertTrue(sql.contains("C.FARM_STOCK"));
         assertTrue(sql.contains("C.SHOP_STOCK"));
         assertTrue(sql.contains("C.TOL_CAPTURE"));
+    }
+
+    @Test
+    void splitSqlWithVehiclePhotoReadsVehPhoto() {
+        String sql = AdminCfgSqlClient.EFFECTIVE_SQL_WITH_SPLIT_AND_VEH.replaceAll("\\s+", " ").toUpperCase();
+        assertTrue(sql.contains("C.VEH_PHOTO"));
+        assertTrue(sql.contains("C.FARM_PHOTO"));
     }
 
     @Test

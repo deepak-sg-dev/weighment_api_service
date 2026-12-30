@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Breeder Cull Lifting DC</title>
+    <style>
+        @page { size: A4; margin: 12mm 12mm 22mm 12mm; }
+        body {
+            font-family: "Courier New", Courier, monospace;
+            font-size: 11px;
+            color: #000;
+            margin: 0;
+            padding: 4px 2px;
+        }
+        .title { font-weight: bold; }
+        .sep { border-top: 1px dashed #000; margin: 6px 0; }
+        .block { margin: 0; line-height: 1.35; }
+        table.meta { width: 100%; border-collapse: collapse; }
+        table.meta td { padding: 0; vertical-align: top; }
+        table.meta td.lbl { width: 130px; }
+        table.rows { width: 100%; border-collapse: collapse; margin-top: 2px; }
+        table.rows th, table.rows td { padding: 1px 6px; text-align: right; }
+        table.rows th.no, table.rows td.no { text-align: left; width: 20%; }
+        table.rows thead { display: table-header-group; }
+        table.rows tr { page-break-inside: avoid; }
+        table.signs { width: 100%; margin-top: 10px; border-collapse: collapse; }
+        table.signs td { width: 33%; vertical-align: top; padding-top: 4px; }
+        .office { margin-top: 10px; page-break-inside: avoid; }
+    </style>
+</head>
+<body>
+<div class="title" th:text="${dc.title}">Delivery Challan cum Live Bird Weighment Slip</div>
+<div class="block" th:text="${dc.regionCompany}">AS-SUGUNA FOODS PRIVATE LIMITED</div>
+<div class="block" th:text="${dc.branchName}">Branch</div>
+<div class="block" th:text="${dc.branchAddress}">Address</div>
+<div class="block" th:text="${dc.branchCityLine}">City</div>
+<div class="block">PHONE: <span th:text="${dc.branchPhone}">-</span></div>
+<div class="block">GST NO <span th:text="${dc.branchGstNo}">-</span></div>
+<div class="sep"></div>
+<div class="block">Trader : <span th:text="${dc.traderLabel}">Trader</span></div>
+<div class="block">GST NO <span th:text="${dc.traderGstNo}">-</span></div>
+<div class="block">Farmer : <span th:text="${dc.farmerLabel}">Farmer</span></div>
+<div class="block">Supervisor : <span th:text="${dc.supervisorName}">Supervisor</span></div>
+<div class="block">BREED/STRAIN : <span th:text="${dc.breedStrain}">Breed</span></div>
+<div class="sep"></div>
+<table class="meta">
+    <tr><td class="lbl">Sch.No.NPICK/ERP</td><td th:text="${dc.scheduleErpNo}">Schedule</td></tr>
+    <tr><td class="lbl">Date</td><td th:text="${dc.scheduledAt}">Date</td></tr>
+    <tr><td class="lbl">Device DC No</td><td th:text="${dc.deviceDcNo}">Device</td></tr>
+    <tr><td class="lbl">Server DC No.</td><td th:text="${dc.serverDcNo}">Server</td></tr>
+    <tr><td class="lbl">Scale No</td><td th:text="${dc.scaleNo}">Scale</td></tr>
+    <tr><td class="lbl">Vehicle No</td><td th:text="${dc.vehicleNo}">Vehicle</td></tr>
+    <tr><td class="lbl">Driver</td><td th:text="${dc.driverName}">Driver</td></tr>
+    <tr><td class="lbl">Start</td><td th:text="${dc.startAt}">Start</td></tr>
+    <tr><td class="lbl">End</td><td th:text="${dc.endAt}">End</td></tr>
+    <tr><td class="lbl">HSN Code</td><td th:text="${dc.hsnCode}">HSN</td></tr>
+    <tr><td class="lbl">Tax Rate</td><td th:text="${dc.taxRate}">Tax</td></tr>
+    <tr><td class="lbl">Place of Supply</td><td th:text="${dc.placeOfSupply}">POS</td></tr>
+    <tr><td class="lbl">Feed Stock</td><td th:text="${dc.feedStock}">Feed</td></tr>
+    <tr><td class="lbl">Bird Stock</td><td th:text="${dc.birdStock}">Birds</td></tr>
+</table>
+<div class="sep"></div>
+<table class="rows">
+    <thead>
+    <tr>
+        <th class="no">No.</th>
+        <th>NOB</th>
+        <th>Weight</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="line : ${dc.lines}">
+        <td class="no" th:text="${line.sequence}">1</td>
+        <td th:text="${line.birds}">20</td>
+        <td th:text="${line.weight}">22.05</td>
+    </tr>
+    </tbody>
+</table>
+<div class="sep"></div>
+<div class="block">Total <span th:text="${dc.totalBirds}">0</span> <span th:text="${dc.totalWeight}">0.00</span></div>
+<div class="sep"></div>
+<div class="block">Lame Bird Weighments</div>
+<div class="block"><span th:text="${dc.lameBirds}">0</span> <span th:text="${dc.lameWeight}">0.00</span></div>
+<div class="sep"></div>
+<div class="block">Replacement Weighments</div>
+<div class="block"><span th:text="${dc.replacementBirds}">0</span> <span th:text="${dc.replacementWeight}">0.00</span></div>
+<div class="sep"></div>
+<div class="block">Net wt. <span th:text="${dc.netBirds}">0</span> <span th:text="${dc.netWeight}">0.00</span></div>
+<div class="block">Avg. wt. <span th:text="${dc.avgWeight}">0.00</span></div>
+<div class="sep"></div>
+<div class="block">Error Count: <span th:text="${dc.errorAckCount}">0</span></div>
+<div class="block">Abort Count: <span th:text="${dc.bleDisconnects}">0</span></div>
+<div class="sep"></div>
+<div class="block">Remark: <span th:text="${dc.remark}">-</span></div>
+<div class="sep"></div>
+<table class="signs">
+    <tr>
+        <td>Trader<br/>(Signature)</td>
+        <td>Farmer<br/>(Signature)</td>
+        <td>WS<br/>(Signature)</td>
+    </tr>
+    <tr>
+        <td th:text="${dc.traderLabel}">Trader</td>
+        <td th:text="${dc.farmerSignName}">Farmer</td>
+        <td th:text="${dc.supervisorSignName}">WS</td>
+    </tr>
+    <tr>
+        <td>Mobile No.<br/><span th:text="${dc.traderMobile}">-</span></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<div class="office">
+    <div class="sep"></div>
+    <div class="block" th:text="${dc.registeredOfficeLine1}">Registered office</div>
+    <div class="block" th:text="${dc.registeredOfficeLine2}">Phone</div>
+    <div class="block" th:text="${dc.registeredOfficeLine3}">Email</div>
+</div>
+</body>
+</html>

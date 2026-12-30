@@ -8,12 +8,15 @@ import com.suguna.weighment_api_service.dto.delivery.SubmitDeliveryWeighmentRequ
 import com.suguna.weighment_api_service.dto.delivery.SubmitDeliveryWeighmentResponse;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
+import com.suguna.weighment_api_service.service.DcPdfFile;
+import com.suguna.weighment_api_service.service.DcPdfService;
 import com.suguna.weighment_api_service.service.DeliveryWeighmentService;
 import com.suguna.weighment_api_service.service.ScheduleDcDocumentService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -33,12 +36,15 @@ public class WeighmentDeliveryController {
 
     private final DeliveryWeighmentService deliveryWeighmentService;
     private final ScheduleDcDocumentService scheduleDcDocumentService;
+    private final DcPdfService dcPdfService;
 
     public WeighmentDeliveryController(
             DeliveryWeighmentService deliveryWeighmentService,
-            ScheduleDcDocumentService scheduleDcDocumentService) {
+            ScheduleDcDocumentService scheduleDcDocumentService,
+            DcPdfService dcPdfService) {
         this.deliveryWeighmentService = deliveryWeighmentService;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
+        this.dcPdfService = dcPdfService;
     }
 
     @GetMapping("/dc")
@@ -55,6 +61,29 @@ public class WeighmentDeliveryController {
             @PathVariable String orderId,
             @RequestParam String scheduleId) {
         return ResponseEntity.ok(scheduleDcDocumentService.getDeliveryDc(supervisor, scheduleId, orderId));
+    }
+
+    @GetMapping(value = "/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getDeliveryDcPdfByQuery(
+            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
+            @RequestParam String scheduleId,
+            @RequestParam String orderId) {
+        return pdfResponse(dcPdfService.deliveryPdf(supervisor, scheduleId, orderId));
+    }
+
+    @GetMapping(value = "/{orderId}/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getDeliveryDcPdf(
+            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
+            @PathVariable String orderId,
+            @RequestParam String scheduleId) {
+        return pdfResponse(dcPdfService.deliveryPdf(supervisor, scheduleId, orderId));
+    }
+
+    private static ResponseEntity<byte[]> pdfResponse(DcPdfFile file) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + file.fileName() + "\"")
+                .body(file.content());
     }
 
     @PostMapping("/{orderId}/start")

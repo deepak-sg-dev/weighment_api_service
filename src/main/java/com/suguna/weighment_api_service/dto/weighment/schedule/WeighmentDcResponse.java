@@ -23,6 +23,8 @@ public class WeighmentDcResponse {
     private boolean success;
     private String documentType;
     private String scheduleId;
+    /** {@code sug_mai_birds_weighment.ref_id}. Printed DC reference number. */
+    private String refId;
     private String deliveryId;
     private String scheduledAt;
     private String saleType;

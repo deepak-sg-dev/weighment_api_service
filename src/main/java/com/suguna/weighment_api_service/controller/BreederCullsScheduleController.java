@@ -25,12 +25,15 @@ import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
 import com.suguna.weighment_api_service.service.BreederCullsDcService;
 import com.suguna.weighment_api_service.service.BreederCullsLiftingService;
 import com.suguna.weighment_api_service.service.BreederCullsScheduleService;
+import com.suguna.weighment_api_service.service.DcPdfFile;
+import com.suguna.weighment_api_service.service.DcPdfService;
 import com.suguna.weighment_api_service.storage.WeighmentImageCategory;
 import com.suguna.weighment_api_service.util.MultipartPhotos;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -52,14 +55,17 @@ public class BreederCullsScheduleController {
     private final BreederCullsScheduleService scheduleService;
     private final BreederCullsLiftingService liftingService;
     private final BreederCullsDcService dcService;
+    private final DcPdfService dcPdfService;
 
     public BreederCullsScheduleController(
             BreederCullsScheduleService scheduleService,
             BreederCullsLiftingService liftingService,
-            BreederCullsDcService dcService) {
+            BreederCullsDcService dcService,
+            DcPdfService dcPdfService) {
         this.scheduleService = scheduleService;
         this.liftingService = liftingService;
         this.dcService = dcService;
+        this.dcPdfService = dcPdfService;
     }
 
     @GetMapping("/schedules")
@@ -113,6 +119,25 @@ public class BreederCullsScheduleController {
     public ResponseEntity<WeighmentDcResponse> getLiftingDc(
             @AuthenticationPrincipal AuthenticatedSupervisor supervisor, @PathVariable String scheduleId) {
         return ResponseEntity.ok(dcService.getLiftingDc(supervisor, scheduleId));
+    }
+
+    @GetMapping(value = "/schedules/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getLiftingDcPdfByQuery(
+            @AuthenticationPrincipal AuthenticatedSupervisor supervisor, @RequestParam String scheduleId) {
+        return pdfResponse(dcPdfService.breederLiftingPdf(supervisor, scheduleId));
+    }
+
+    @GetMapping(value = "/schedules/{scheduleId}/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getLiftingDcPdf(
+            @AuthenticationPrincipal AuthenticatedSupervisor supervisor, @PathVariable String scheduleId) {
+        return pdfResponse(dcPdfService.breederLiftingPdf(supervisor, scheduleId));
+    }
+
+    private static ResponseEntity<byte[]> pdfResponse(DcPdfFile file) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + file.fileName() + "\"")
+                .body(file.content());
     }
 
     @PostMapping("/schedules/download")

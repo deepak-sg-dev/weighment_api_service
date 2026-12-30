@@ -91,6 +91,9 @@ public class OfflineAdminConfig {
     @Column(name = "geo_capture", length = 1)
     private String geoCapture;
 
+    @Column(name = "veh_photo", length = 1)
+    private String vehPhoto;
+
     @Column(name = "farm_photo", length = 1)
     private String farmPhoto;
 

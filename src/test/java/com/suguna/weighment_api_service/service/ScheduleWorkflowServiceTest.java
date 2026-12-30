@@ -76,7 +76,8 @@ class ScheduleWorkflowServiceTest {
     @Test
     void splitPhotoAndStockFlagsOverrideDefaults() {
         ScheduleAdminConfigDto config = new ScheduleAdminConfigDto();
-        config.setFarmPhotoRequired(false);
+        config.setVehiclePhotoRequired(false);
+        config.setFarmPhotoRequired(true);
         config.setShopPhotoRequired(false);
         config.setShopStockCaptureRequired(false);
         ScheduleWorkflowDto retail = workflowService.resolveForSaleType("RETAIL", schedule(), config);

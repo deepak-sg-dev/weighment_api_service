@@ -21,8 +21,9 @@ public class AdminCfgSqlClient {
 
     private static final Logger log = LoggerFactory.getLogger(AdminCfgSqlClient.class);
 
-    static final String EFFECTIVE_SQL = effectiveSql(false);
-    static final String EFFECTIVE_SQL_WITH_SPLIT = effectiveSql(true);
+    static final String EFFECTIVE_SQL = effectiveSql(false, false);
+    static final String EFFECTIVE_SQL_WITH_SPLIT = effectiveSql(true, false);
+    static final String EFFECTIVE_SQL_WITH_SPLIT_AND_VEH = effectiveSql(true, true);
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -36,28 +37,49 @@ public class AdminCfgSqlClient {
             return Optional.empty();
         }
         try {
-            return Optional.ofNullable(queryEffective(EFFECTIVE_SQL_WITH_SPLIT, branch, branchId, application, true));
-        } catch (DataAccessException splitEx) {
+            return Optional.ofNullable(
+                    queryEffective(EFFECTIVE_SQL_WITH_SPLIT_AND_VEH, branch, branchId, application, true, true));
+        } catch (DataAccessException vehEx) {
             log.warn(
-                    "Split admin config lookup failed for branch {}, falling back to legacy columns: {}",
+                    "Vehicle photo admin config lookup failed for branch {}, falling back to split columns: {}",
                     branchId,
-                    splitEx.getMessage());
+                    vehEx.getMessage());
             try {
-                return Optional.ofNullable(queryEffective(EFFECTIVE_SQL, branch, branchId, application, false));
-            } catch (DataAccessException ex) {
-                log.warn("Admin config lookup skipped for branch {}: {}", branchId, ex.getMessage());
-                return Optional.empty();
+                return Optional.ofNullable(
+                        queryEffective(EFFECTIVE_SQL_WITH_SPLIT, branch, branchId, application, true, false));
+            } catch (DataAccessException splitEx) {
+                log.warn(
+                        "Split admin config lookup failed for branch {}, falling back to legacy columns: {}",
+                        branchId,
+                        splitEx.getMessage());
+                try {
+                    return Optional.ofNullable(
+                            queryEffective(EFFECTIVE_SQL, branch, branchId, application, false, false));
+                } catch (DataAccessException ex) {
+                    log.warn("Admin config lookup skipped for branch {}: {}", branchId, ex.getMessage());
+                    return Optional.empty();
+                }
             }
         }
     }
 
     private ScheduleAdminConfigDto queryEffective(
-            String sql, Long branch, String branchId, String application, boolean splitColumns) {
+            String sql,
+            Long branch,
+            String branchId,
+            String application,
+            boolean splitColumns,
+            boolean vehiclePhotoColumn) {
         return jdbcTemplate.queryForObject(
-                sql, (rs, rowNum) -> map(rs, splitColumns), branch, branchId.trim(), application.trim());
+                sql,
+                (rs, rowNum) -> map(rs, splitColumns, vehiclePhotoColumn),
+                branch,
+                branchId.trim(),
+                application.trim());
     }
 
-    private static ScheduleAdminConfigDto map(ResultSet rs, boolean splitColumns) throws SQLException {
+    private static ScheduleAdminConfigDto map(ResultSet rs, boolean splitColumns, boolean vehiclePhotoColumn)
+            throws SQLException {
         if (rs.getInt("cfg_rows") == 0) {
             return null;
         }
@@ -89,6 +111,9 @@ public class AdminCfgSqlClient {
             config.setTraderOtpEnabled(yn(rs.getString("trader_otp")));
             config.setCustomerOtpEnabled(yn(rs.getString("cust_otp")));
             config.setGeolocationCaptureRequired(yn(rs.getString("geo_capture")));
+            if (vehiclePhotoColumn) {
+                config.setVehiclePhotoRequired(yn(rs.getString("veh_photo")));
+            }
             config.setFarmPhotoRequired(yn(rs.getString("farm_photo")));
             config.setShopPhotoRequired(yn(rs.getString("shop_photo")));
             config.setFarmerSignatureRequired(yn(rs.getString("farmer_sign")));
@@ -131,7 +156,7 @@ public class AdminCfgSqlClient {
         }
     }
 
-    private static String effectiveSql(boolean splitColumns) {
+    private static String effectiveSql(boolean splitColumns, boolean vehiclePhotoColumn) {
         String splitSelect = splitColumns
                 ? ",\n"
                         + nvlColumn("farmer_otp")
@@ -142,6 +167,7 @@ public class AdminCfgSqlClient {
                         + ",\n"
                         + nvlColumn("geo_capture")
                         + ",\n"
+                        + (vehiclePhotoColumn ? nvlColumn("veh_photo") + ",\n" : "")
                         + nvlColumn("farm_photo")
                         + ",\n"
                         + nvlColumn("shop_photo")

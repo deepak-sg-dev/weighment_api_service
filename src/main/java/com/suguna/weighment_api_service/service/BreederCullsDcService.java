@@ -3,6 +3,7 @@ package com.suguna.weighment_api_service.service;
 import com.suguna.weighment_api_service.breederculls.BreederCullsConstants;
 import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
+import com.suguna.weighment_api_service.service.ScheduleDcDocumentService.DcPrintBundle;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.integration.oracle.BreederCullsScheduleSqlClient;
 import com.suguna.weighment_api_service.modules.AppModuleCodes;
@@ -49,6 +50,27 @@ public class BreederCullsDcService {
             schedule.setProductName(schedule.getOperationType());
         }
         return scheduleDcDocumentService.getLiftingDc(
+                supervisor, schedule, BreederCullsConstants.SALE_TYPE, schedule.getOperationType());
+    }
+
+    public DcPrintBundle getLiftingDcPrint(AuthenticatedSupervisor supervisor, String scheduleId) {
+        BreederCullsScheduleService.rejectDriver(supervisor);
+        supervisorModulePermissionService.requireModule(supervisor, AppModuleCodes.BREEDER_CULLS);
+        String normalized = ScheduleIdSupport.normalize(scheduleId);
+        LiftingSchedule schedule = sqlClient
+                .findDetail(supervisor.getSupervisor().getCode(), normalized)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Schedule not found with id: "
+                                + normalized
+                                + " for supervisor "
+                                + supervisor.getSupervisor().getCode()));
+        if (schedule.getFarmerId() == null || schedule.getFarmerId().isBlank()) {
+            schedule.setFarmerId(schedule.getBranchCode());
+        }
+        if (schedule.getProductName() == null || schedule.getProductName().isBlank()) {
+            schedule.setProductName(schedule.getOperationType());
+        }
+        return scheduleDcDocumentService.getLiftingDcPrint(
                 supervisor, schedule, BreederCullsConstants.SALE_TYPE, schedule.getOperationType());
     }
 }

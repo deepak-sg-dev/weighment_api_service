@@ -138,7 +138,11 @@ public class TransactionSqlClient {
                    w.wm_end_time,
                    w.vehicle_outtime,
                    w.bird_stock_nos,
-                   w.feed_stock_bags
+                   w.feed_stock_bags,
+                   w.ref_id,
+                   w.remarks,
+                   w.errorcount,
+                   w.abortcount
               FROM sug_mai_birds_weighment w
              WHERE """
             + ScheduleIdSupport.WEIGHMENT_SCHEDULE_NO_EQ
@@ -169,7 +173,11 @@ public class TransactionSqlClient {
                    w.wm_end_time,
                    w.vehicle_outtime,
                    w.bird_stock_nos,
-                   w.feed_stock_bags
+                   w.feed_stock_bags,
+                   w.ref_id,
+                   w.remarks,
+                   w.errorcount,
+                   w.abortcount
               FROM sug_mai_birds_weighment w
              WHERE (TO_CHAR(w.schedule_no) = TRIM(?)
                     OR TO_CHAR(w.schedule_no) = REGEXP_SUBSTR(TRIM(?), '^[^/]+'))
@@ -278,7 +286,11 @@ public class TransactionSqlClient {
                 rs.getTimestamp("wm_end_time"),
                 rs.getTimestamp("vehicle_outtime"),
                 getInteger(rs, "bird_stock_nos"),
-                getDouble(rs, "feed_stock_bags"));
+                getDouble(rs, "feed_stock_bags"),
+                plainNumber(rs, "ref_id"),
+                rs.getString("remarks"),
+                getInteger(rs, "errorcount"),
+                getInteger(rs, "abortcount"));
     }
 
     public static String formatInstantPublic(Timestamp timestamp) {
@@ -292,6 +304,11 @@ public class TransactionSqlClient {
     private static Double getDouble(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
         double value = rs.getDouble(column);
         return rs.wasNull() ? null : value;
+    }
+
+    private static String plainNumber(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
+        java.math.BigDecimal value = rs.getBigDecimal(column);
+        return value == null ? null : value.stripTrailingZeros().toPlainString();
     }
 
     private static Integer getInteger(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
@@ -543,5 +560,9 @@ public class TransactionSqlClient {
             Timestamp wmEndTime,
             Timestamp vehicleOuttime,
             Integer birdStockNos,
-            Double feedStockBags) {}
+            Double feedStockBags,
+            String refId,
+            String remarks,
+            Integer errorCount,
+            Integer abortCount) {}
 }

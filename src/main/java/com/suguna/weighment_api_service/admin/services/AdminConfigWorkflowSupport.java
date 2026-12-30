@@ -38,6 +38,7 @@ public final class AdminConfigWorkflowSupport {
         dto.setTraderOtpEnabled(toBoolean(cfg.getTraderOtp()));
         dto.setCustomerOtpEnabled(toBoolean(cfg.getCustOtp()));
         dto.setGeolocationCaptureRequired(toBoolean(cfg.getGeoCapture()));
+        dto.setVehiclePhotoRequired(toBoolean(cfg.getVehPhoto()));
         dto.setFarmPhotoRequired(toBoolean(cfg.getFarmPhoto()));
         dto.setShopPhotoRequired(toBoolean(cfg.getShopPhoto()));
         dto.setFarmerSignatureRequired(toBoolean(cfg.getFarmerSign()));
@@ -58,6 +59,7 @@ public final class AdminConfigWorkflowSupport {
         dto.setTraderOtpEnabled(toBoolean(cfg.getTraderOtp()));
         dto.setCustomerOtpEnabled(toBoolean(cfg.getCustOtp()));
         dto.setGeolocationCaptureRequired(toBoolean(cfg.getGeoCapture()));
+        dto.setVehiclePhotoRequired(toBoolean(cfg.getVehPhoto()));
         dto.setFarmPhotoRequired(toBoolean(cfg.getFarmPhoto()));
         dto.setShopPhotoRequired(toBoolean(cfg.getShopPhoto()));
         dto.setFarmerSignatureRequired(toBoolean(cfg.getFarmerSign()));
@@ -78,6 +80,7 @@ public final class AdminConfigWorkflowSupport {
         dto.setTraderOtpEnabled(toBoolean(cfg.getTraderOtp()));
         dto.setCustomerOtpEnabled(toBoolean(cfg.getCustOtp()));
         dto.setGeolocationCaptureRequired(toBoolean(cfg.getGeoCapture()));
+        dto.setVehiclePhotoRequired(toBoolean(cfg.getVehPhoto()));
         dto.setFarmPhotoRequired(toBoolean(cfg.getFarmPhoto()));
         dto.setShopPhotoRequired(toBoolean(cfg.getShopPhoto()));
         dto.setFarmerSignatureRequired(toBoolean(cfg.getFarmerSign()));
@@ -98,6 +101,7 @@ public final class AdminConfigWorkflowSupport {
         dto.setTraderOtpEnabled(toBoolean(cfg.getTraderOtp()));
         dto.setCustomerOtpEnabled(toBoolean(cfg.getCustOtp()));
         dto.setGeolocationCaptureRequired(toBoolean(cfg.getGeoCapture()));
+        dto.setVehiclePhotoRequired(toBoolean(cfg.getVehPhoto()));
         dto.setFarmPhotoRequired(toBoolean(cfg.getFarmPhoto()));
         dto.setShopPhotoRequired(toBoolean(cfg.getShopPhoto()));
         dto.setFarmerSignatureRequired(toBoolean(cfg.getFarmerSign()));
@@ -118,6 +122,7 @@ public final class AdminConfigWorkflowSupport {
         dto.setTraderOtpEnabled(toBoolean(cfg.getTraderOtp()));
         dto.setCustomerOtpEnabled(toBoolean(cfg.getCustOtp()));
         dto.setGeolocationCaptureRequired(toBoolean(cfg.getGeoCapture()));
+        dto.setVehiclePhotoRequired(toBoolean(cfg.getVehPhoto()));
         dto.setFarmPhotoRequired(toBoolean(cfg.getFarmPhoto()));
         dto.setShopPhotoRequired(toBoolean(cfg.getShopPhoto()));
         dto.setFarmerSignatureRequired(toBoolean(cfg.getFarmerSign()));
@@ -138,6 +143,7 @@ public final class AdminConfigWorkflowSupport {
         dto.setTraderOtpEnabled(toBoolean(cfg.getTraderOtp()));
         dto.setCustomerOtpEnabled(toBoolean(cfg.getCustOtp()));
         dto.setGeolocationCaptureRequired(toBoolean(cfg.getGeoCapture()));
+        dto.setVehiclePhotoRequired(toBoolean(cfg.getVehPhoto()));
         dto.setFarmPhotoRequired(toBoolean(cfg.getFarmPhoto()));
         dto.setShopPhotoRequired(toBoolean(cfg.getShopPhoto()));
         dto.setFarmerSignatureRequired(toBoolean(cfg.getFarmerSign()));
@@ -157,6 +163,7 @@ public final class AdminConfigWorkflowSupport {
                 request.getTraderOtpEnabled(),
                 request.getCustomerOtpEnabled(),
                 request.getGeolocationCaptureRequired(),
+                request.getVehiclePhotoRequired(),
                 request.getFarmPhotoRequired(),
                 request.getShopPhotoRequired(),
                 request.getFarmerSignatureRequired(),
@@ -176,6 +183,7 @@ public final class AdminConfigWorkflowSupport {
                 request.getTraderOtpEnabled(),
                 request.getCustomerOtpEnabled(),
                 request.getGeolocationCaptureRequired(),
+                request.getVehiclePhotoRequired(),
                 request.getFarmPhotoRequired(),
                 request.getShopPhotoRequired(),
                 request.getFarmerSignatureRequired(),
@@ -195,6 +203,7 @@ public final class AdminConfigWorkflowSupport {
                 request.getTraderOtpEnabled(),
                 request.getCustomerOtpEnabled(),
                 request.getGeolocationCaptureRequired(),
+                request.getVehiclePhotoRequired(),
                 request.getFarmPhotoRequired(),
                 request.getShopPhotoRequired(),
                 request.getFarmerSignatureRequired(),
@@ -214,6 +223,7 @@ public final class AdminConfigWorkflowSupport {
                 request.getTraderOtpEnabled(),
                 request.getCustomerOtpEnabled(),
                 request.getGeolocationCaptureRequired(),
+                request.getVehiclePhotoRequired(),
                 request.getFarmPhotoRequired(),
                 request.getShopPhotoRequired(),
                 request.getFarmerSignatureRequired(),
@@ -233,6 +243,7 @@ public final class AdminConfigWorkflowSupport {
                 request.getTraderOtpEnabled(),
                 request.getCustomerOtpEnabled(),
                 request.getGeolocationCaptureRequired(),
+                request.getVehiclePhotoRequired(),
                 request.getFarmPhotoRequired(),
                 request.getShopPhotoRequired(),
                 request.getFarmerSignatureRequired(),
@@ -252,6 +263,7 @@ public final class AdminConfigWorkflowSupport {
                 request.getTraderOtpEnabled(),
                 request.getCustomerOtpEnabled(),
                 request.getGeolocationCaptureRequired(),
+                request.getVehiclePhotoRequired(),
                 request.getFarmPhotoRequired(),
                 request.getShopPhotoRequired(),
                 request.getFarmerSignatureRequired(),
@@ -279,6 +291,8 @@ public final class AdminConfigWorkflowSupport {
                 AdminConfigEntity::getCustOtp, false);
         resolver.resolve("geolocationCaptureRequired", effective, sources, branchCfg, regionCfg, companyCfg,
                 AdminConfigEntity::getGeoCapture, false);
+        resolver.resolve("vehiclePhotoRequired", effective, sources, branchCfg, regionCfg, companyCfg,
+                AdminConfigEntity::getVehPhoto, false);
         resolver.resolve("farmPhotoRequired", effective, sources, branchCfg, regionCfg, companyCfg,
                 AdminConfigEntity::getFarmPhoto, false);
         resolver.resolve("shopPhotoRequired", effective, sources, branchCfg, regionCfg, companyCfg,
@@ -316,6 +330,8 @@ public final class AdminConfigWorkflowSupport {
                 OfflineAdminConfig::getCustOtp, false);
         resolver.resolve("geolocationCaptureRequired", effective, sources, branchCfg, regionCfg, companyCfg,
                 OfflineAdminConfig::getGeoCapture, false);
+        resolver.resolve("vehiclePhotoRequired", effective, sources, branchCfg, regionCfg, companyCfg,
+                OfflineAdminConfig::getVehPhoto, false);
         resolver.resolve("farmPhotoRequired", effective, sources, branchCfg, regionCfg, companyCfg,
                 OfflineAdminConfig::getFarmPhoto, false);
         resolver.resolve("shopPhotoRequired", effective, sources, branchCfg, regionCfg, companyCfg,
@@ -344,6 +360,7 @@ public final class AdminConfigWorkflowSupport {
             Boolean traderOtpEnabled,
             Boolean customerOtpEnabled,
             Boolean geolocationCaptureRequired,
+            Boolean vehiclePhotoRequired,
             Boolean farmPhotoRequired,
             Boolean shopPhotoRequired,
             Boolean farmerSignatureRequired,
@@ -358,6 +375,7 @@ public final class AdminConfigWorkflowSupport {
         if (traderOtpEnabled != null) cfg.setTraderOtp(toFlag(traderOtpEnabled));
         if (customerOtpEnabled != null) cfg.setCustOtp(toFlag(customerOtpEnabled));
         if (geolocationCaptureRequired != null) cfg.setGeoCapture(toFlag(geolocationCaptureRequired));
+        if (vehiclePhotoRequired != null) cfg.setVehPhoto(toFlag(vehiclePhotoRequired));
         if (farmPhotoRequired != null) cfg.setFarmPhoto(toFlag(farmPhotoRequired));
         if (shopPhotoRequired != null) cfg.setShopPhoto(toFlag(shopPhotoRequired));
         if (farmerSignatureRequired != null) cfg.setFarmerSign(toFlag(farmerSignatureRequired));
@@ -376,6 +394,7 @@ public final class AdminConfigWorkflowSupport {
             Boolean traderOtpEnabled,
             Boolean customerOtpEnabled,
             Boolean geolocationCaptureRequired,
+            Boolean vehiclePhotoRequired,
             Boolean farmPhotoRequired,
             Boolean shopPhotoRequired,
             Boolean farmerSignatureRequired,
@@ -390,6 +409,7 @@ public final class AdminConfigWorkflowSupport {
         if (traderOtpEnabled != null) cfg.setTraderOtp(toFlag(traderOtpEnabled));
         if (customerOtpEnabled != null) cfg.setCustOtp(toFlag(customerOtpEnabled));
         if (geolocationCaptureRequired != null) cfg.setGeoCapture(toFlag(geolocationCaptureRequired));
+        if (vehiclePhotoRequired != null) cfg.setVehPhoto(toFlag(vehiclePhotoRequired));
         if (farmPhotoRequired != null) cfg.setFarmPhoto(toFlag(farmPhotoRequired));
         if (shopPhotoRequired != null) cfg.setShopPhoto(toFlag(shopPhotoRequired));
         if (farmerSignatureRequired != null) cfg.setFarmerSign(toFlag(farmerSignatureRequired));

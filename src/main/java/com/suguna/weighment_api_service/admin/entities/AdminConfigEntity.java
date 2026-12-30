@@ -95,6 +95,9 @@ public class AdminConfigEntity {
     @Column(name = "GEO_CAPTURE", length = 1)
     private String geoCapture;
 
+    @Column(name = "VEH_PHOTO", length = 1)
+    private String vehPhoto;
+
     @Column(name = "FARM_PHOTO", length = 1)
     private String farmPhoto;
 

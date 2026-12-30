@@ -225,7 +225,7 @@ public class ScheduleWorkflowService {
             case GEOFENCING -> config.getGeolocationCaptureRequired();
             case OTP_VERIFICATION -> liftingOtpFlag(config);
             case OTP_VALIDATION -> config.getCustomerOtpEnabled();
-            case VEHICLE_PHOTO -> lifting ? config.getFarmPhotoRequired() : Boolean.valueOf(step.isEnabled());
+            case VEHICLE_PHOTO -> lifting ? config.getVehiclePhotoRequired() : Boolean.valueOf(step.isEnabled());
             case SHOP_PHOTO -> config.getShopPhotoRequired();
             case FARMER_SIGNATURE_PHOTO -> config.getFarmerSignatureRequired();
             case LIFTING_SUPERVISOR_SIGNATURE_PHOTO -> config.getLiftingSupervisorSignatureRequired();

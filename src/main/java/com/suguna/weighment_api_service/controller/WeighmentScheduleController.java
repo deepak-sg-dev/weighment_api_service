@@ -17,6 +17,8 @@ import com.suguna.weighment_api_service.dto.weighment.schedule.VehiclePhotoUploa
 import com.suguna.weighment_api_service.breederculls.BreederCullsListFilter;
 import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
 import com.suguna.weighment_api_service.service.BreederCullsScheduleService;
+import com.suguna.weighment_api_service.service.DcPdfFile;
+import com.suguna.weighment_api_service.service.DcPdfService;
 import com.suguna.weighment_api_service.service.ScheduleDcDocumentService;
 import com.suguna.weighment_api_service.service.ScheduleOtpService;
 import com.suguna.weighment_api_service.service.ScheduleService;
@@ -27,6 +29,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -48,6 +51,7 @@ public class WeighmentScheduleController {
     private final ScheduleService scheduleService;
     private final BreederCullsScheduleService breederCullsScheduleService;
     private final ScheduleDcDocumentService scheduleDcDocumentService;
+    private final DcPdfService dcPdfService;
     private final ScheduleOtpService scheduleOtpService;
     private final WeighmentVehiclePhotoService vehiclePhotoService;
     private final ScheduleVehicleService scheduleVehicleService;
@@ -56,12 +60,14 @@ public class WeighmentScheduleController {
             ScheduleService scheduleService,
             BreederCullsScheduleService breederCullsScheduleService,
             ScheduleDcDocumentService scheduleDcDocumentService,
+            DcPdfService dcPdfService,
             ScheduleOtpService scheduleOtpService,
             WeighmentVehiclePhotoService vehiclePhotoService,
             ScheduleVehicleService scheduleVehicleService) {
         this.scheduleService = scheduleService;
         this.breederCullsScheduleService = breederCullsScheduleService;
         this.scheduleDcDocumentService = scheduleDcDocumentService;
+        this.dcPdfService = dcPdfService;
         this.scheduleOtpService = scheduleOtpService;
         this.vehiclePhotoService = vehiclePhotoService;
         this.scheduleVehicleService = scheduleVehicleService;
@@ -163,6 +169,28 @@ public class WeighmentScheduleController {
             @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
             @PathVariable String scheduleId) {
         return ResponseEntity.ok(scheduleDcDocumentService.getLiftingDc(supervisor, scheduleId));
+    }
+
+    /** Use for composite schedule ids (e.g. {@code 211342644/1.1}). */
+    @GetMapping(value = "/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getLiftingDcPdfByQuery(
+            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
+            @RequestParam String scheduleId) {
+        return pdfResponse(dcPdfService.liftingPdf(supervisor, scheduleId));
+    }
+
+    @GetMapping(value = "/{scheduleId}/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getLiftingDcPdf(
+            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
+            @PathVariable String scheduleId) {
+        return pdfResponse(dcPdfService.liftingPdf(supervisor, scheduleId));
+    }
+
+    private static ResponseEntity<byte[]> pdfResponse(DcPdfFile file) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + file.fileName() + "\"")
+                .body(file.content());
     }
 
     @PostMapping("/download")
