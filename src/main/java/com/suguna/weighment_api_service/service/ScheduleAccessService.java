@@ -79,6 +79,14 @@ public class ScheduleAccessService {
         return schedule;
     }
 
+    /** Public DC PDF: load the lifting schedule by id without a supervisor token. */
+    public LiftingSchedule requireLiftingForPublicDc(String scheduleId) {
+        String normalized = requireScheduleId(scheduleId);
+        return scheduleRepository
+                .findForDcByScheduleId(normalized)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + normalized));
+    }
+
     public LiftingSchedule requireLiftingForAction(AuthenticatedSupervisor session, String scheduleId) {
         String normalized = requireScheduleId(scheduleId);
         if (session.isDriver()) {

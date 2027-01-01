@@ -173,17 +173,13 @@ public class WeighmentScheduleController {
 
     /** Use for composite schedule ids (e.g. {@code 211342644/1.1}). */
     @GetMapping(value = "/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> getLiftingDcPdfByQuery(
-            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
-            @RequestParam String scheduleId) {
-        return pdfResponse(dcPdfService.liftingPdf(supervisor, scheduleId));
+    public ResponseEntity<byte[]> getLiftingDcPdfByQuery(@RequestParam String scheduleId) {
+        return pdfResponse(dcPdfService.liftingPdf(scheduleId));
     }
 
     @GetMapping(value = "/{scheduleId}/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> getLiftingDcPdf(
-            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
-            @PathVariable String scheduleId) {
-        return pdfResponse(dcPdfService.liftingPdf(supervisor, scheduleId));
+    public ResponseEntity<byte[]> getLiftingDcPdf(@PathVariable String scheduleId) {
+        return pdfResponse(dcPdfService.liftingPdf(scheduleId));
     }
 
     private static ResponseEntity<byte[]> pdfResponse(DcPdfFile file) {

@@ -99,6 +99,24 @@ public class BreederCullsScheduleSqlClient {
         return findOne(supervisorCode, scheduleId, true);
     }
 
+    /** Public DC PDF lookup by schedule id only. No supervisor token is required. */
+    public Optional<LiftingSchedule> findDetailPublic(String scheduleId) {
+        String normalized = ScheduleIdSupport.normalize(scheduleId);
+        String sql = detailSelect()
+                + " WHERE 1 = 1 "
+                + BREEDER_SCOPE
+                + " AND "
+                + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH;
+        List<LiftingSchedule> rows = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> mapSchedule(rs, true),
+                BreederCullsConstants.APPLICATION,
+                BreederCullsConstants.APPLICATION,
+                normalized,
+                normalized);
+        return rows.stream().findFirst();
+    }
+
     public Optional<LiftingSchedule> findForAction(String supervisorCode, String scheduleId) {
         return findOne(supervisorCode, scheduleId, false);
     }

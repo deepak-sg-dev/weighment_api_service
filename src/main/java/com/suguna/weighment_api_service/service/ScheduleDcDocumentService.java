@@ -113,6 +113,13 @@ public class ScheduleDcDocumentService {
                 session, schedule, retailEnrichmentService.resolveSaleType(schedule.getOrderSource()), null);
     }
 
+    /** Public PDF: load the lifting schedule by id with no supervisor token. */
+    public DcPrintBundle getLiftingDcPrintPublic(String scheduleId) {
+        LiftingSchedule schedule = scheduleAccessService.requireLiftingForPublicDc(scheduleId);
+        return getLiftingDcPrint(
+                null, schedule, retailEnrichmentService.resolveSaleType(schedule.getOrderSource()), null);
+    }
+
     /** Lifting DC print bundle for an already loaded schedule, including breeder culls. */
     public DcPrintBundle getLiftingDcPrint(
             AuthenticatedSupervisor session, LiftingSchedule schedule, String saleType, String birdType) {
@@ -165,7 +172,19 @@ public class ScheduleDcDocumentService {
         if (orderId == null || orderId.isBlank()) {
             throw new BadRequestException("orderId is required");
         }
-        LiftingSchedule schedule = scheduleAccessService.requireLiftingForDc(session, scheduleId);
+        LiftingSchedule schedule = session == null
+                ? scheduleAccessService.requireLiftingForPublicDc(scheduleId)
+                : scheduleAccessService.requireLiftingForDc(session, scheduleId);
+        return buildDeliveryDcPrint(session, schedule, orderId);
+    }
+
+    /** Public PDF: load the delivery schedule by id with no supervisor token. */
+    public DcPrintBundle getDeliveryDcPrintPublic(String scheduleId, String orderId) {
+        return getDeliveryDcPrint(null, scheduleId, orderId);
+    }
+
+    private DcPrintBundle buildDeliveryDcPrint(
+            AuthenticatedSupervisor session, LiftingSchedule schedule, String orderId) {
         String saleType = retailEnrichmentService.resolveSaleType(schedule.getOrderSource());
         if (!"RETAIL".equals(saleType)) {
             throw new BadRequestException("Delivery DC is only available for retail schedules");
@@ -234,7 +253,8 @@ public class ScheduleDcDocumentService {
             List<StoredWeighmentDetailLine> stored,
             DcLookups lookups,
             String birdTypeOverride) {
-        ScheduleBranchDto branch = ScheduleMapper.toBranch(schedule, session.getSupervisor());
+        ScheduleBranchDto branch = ScheduleMapper.toBranch(
+                schedule, session == null ? null : session.getSupervisor());
         ScheduleCustomerDto customer = ScheduleMapper.toCustomer(schedule);
         lookups.branchAddress.ifPresent(address -> ScheduleMapper.applyBranchAddress(branch, address));
         if (customer.getAddress() == null) {
@@ -326,9 +346,13 @@ public class ScheduleDcDocumentService {
     private static ScheduleSupervisorDto toSupervisor(AuthenticatedSupervisor session, LiftingSchedule schedule) {
         ScheduleSupervisorDto dto = new ScheduleSupervisorDto();
         String liftingCode = blankToNull(schedule.getSupervisorId());
-        dto.setCode(liftingCode != null ? liftingCode : session.getSupervisor().getCode());
-        if (liftingCode == null
-                || liftingCode.equalsIgnoreCase(session.getSupervisor().getCode())) {
+        String sessionCode = session == null || session.getSupervisor() == null
+                ? null
+                : session.getSupervisor().getCode();
+        dto.setCode(liftingCode != null ? liftingCode : sessionCode);
+        if (session != null
+                && session.getSupervisor() != null
+                && (liftingCode == null || liftingCode.equalsIgnoreCase(sessionCode))) {
             dto.setName(session.getSupervisor().getName());
         }
         return dto;
@@ -407,6 +431,9 @@ public class ScheduleDcDocumentService {
     private static String liftingSupervisorCode(AuthenticatedSupervisor session, LiftingSchedule schedule) {
         if (schedule.getSupervisorId() != null && !schedule.getSupervisorId().isBlank()) {
             return schedule.getSupervisorId().trim();
+        }
+        if (session == null || session.getSupervisor() == null) {
+            return null;
         }
         return session.getSupervisor().getCode();
     }

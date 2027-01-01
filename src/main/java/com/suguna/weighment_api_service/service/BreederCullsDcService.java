@@ -4,6 +4,7 @@ import com.suguna.weighment_api_service.breederculls.BreederCullsConstants;
 import com.suguna.weighment_api_service.domain.LiftingSchedule;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.service.ScheduleDcDocumentService.DcPrintBundle;
+import com.suguna.weighment_api_service.exception.BadRequestException;
 import com.suguna.weighment_api_service.exception.ResourceNotFoundException;
 import com.suguna.weighment_api_service.integration.oracle.BreederCullsScheduleSqlClient;
 import com.suguna.weighment_api_service.modules.AppModuleCodes;
@@ -72,5 +73,24 @@ public class BreederCullsDcService {
         }
         return scheduleDcDocumentService.getLiftingDcPrint(
                 supervisor, schedule, BreederCullsConstants.SALE_TYPE, schedule.getOperationType());
+    }
+
+    /** Public PDF: load the breeder schedule by id with no supervisor token. */
+    public DcPrintBundle getLiftingDcPrintPublic(String scheduleId) {
+        if (scheduleId == null || scheduleId.isBlank()) {
+            throw new BadRequestException("scheduleId is required");
+        }
+        String normalized = ScheduleIdSupport.normalize(scheduleId);
+        LiftingSchedule schedule = sqlClient
+                .findDetailPublic(normalized)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found with id: " + normalized));
+        if (schedule.getFarmerId() == null || schedule.getFarmerId().isBlank()) {
+            schedule.setFarmerId(schedule.getBranchCode());
+        }
+        if (schedule.getProductName() == null || schedule.getProductName().isBlank()) {
+            schedule.setProductName(schedule.getOperationType());
+        }
+        return scheduleDcDocumentService.getLiftingDcPrint(
+                null, schedule, BreederCullsConstants.SALE_TYPE, schedule.getOperationType());
     }
 }

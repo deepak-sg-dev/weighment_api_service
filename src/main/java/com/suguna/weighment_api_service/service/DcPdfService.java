@@ -3,7 +3,6 @@ package com.suguna.weighment_api_service.service;
 import com.suguna.weighment_api_service.dto.weighment.schedule.DcPdfView;
 import com.suguna.weighment_api_service.dto.weighment.schedule.WeighmentDcResponse;
 import com.suguna.weighment_api_service.exception.BadRequestException;
-import com.suguna.weighment_api_service.security.AuthenticatedSupervisor;
 import com.suguna.weighment_api_service.service.ScheduleDcDocumentService.DcPrintBundle;
 import java.util.Locale;
 import org.springframework.stereotype.Service;
@@ -32,8 +31,8 @@ public class DcPdfService {
         this.pdfRenderer = pdfRenderer;
     }
 
-    public DcPdfFile liftingPdf(AuthenticatedSupervisor session, String scheduleId) {
-        DcPrintBundle bundle = scheduleDcDocumentService.getLiftingDcPrint(session, scheduleId);
+    public DcPdfFile liftingPdf(String scheduleId) {
+        DcPrintBundle bundle = scheduleDcDocumentService.getLiftingDcPrintPublic(scheduleId);
         WeighmentDcResponse dc = bundle.dc();
         if (!"RETAIL".equalsIgnoreCase(dc.getSaleType())) {
             throw new BadRequestException("Retail lifting DC PDF is available for retail schedules");
@@ -41,8 +40,8 @@ public class DcPdfService {
         return render("dc/retail-lifting-dc", mapper.toRetailLifting(bundle), documentId(dc, dc.getScheduleId()));
     }
 
-    public DcPdfFile breederLiftingPdf(AuthenticatedSupervisor session, String scheduleId) {
-        DcPrintBundle bundle = breederCullsDcService.getLiftingDcPrint(session, scheduleId);
+    public DcPdfFile breederLiftingPdf(String scheduleId) {
+        DcPrintBundle bundle = breederCullsDcService.getLiftingDcPrintPublic(scheduleId);
         WeighmentDcResponse dc = bundle.dc();
         return render(
                 "dc/breeder-cull-lifting-dc",
@@ -50,8 +49,8 @@ public class DcPdfService {
                 documentId(dc, dc.getScheduleId()));
     }
 
-    public DcPdfFile deliveryPdf(AuthenticatedSupervisor session, String scheduleId, String orderId) {
-        DcPrintBundle bundle = scheduleDcDocumentService.getDeliveryDcPrint(session, scheduleId, orderId);
+    public DcPdfFile deliveryPdf(String scheduleId, String orderId) {
+        DcPrintBundle bundle = scheduleDcDocumentService.getDeliveryDcPrintPublic(scheduleId, orderId);
         WeighmentDcResponse dc = bundle.dc();
         return render(
                 "dc/retail-delivery-dc",

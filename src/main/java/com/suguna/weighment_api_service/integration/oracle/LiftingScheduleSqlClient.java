@@ -392,6 +392,20 @@ public class LiftingScheduleSqlClient {
         return getScheduleDetails(supervisorCode, scheduleId);
     }
 
+    /** Public DC PDF lookup by schedule id only. No supervisor token is required. */
+    public LiftingSchedule getScheduleForPublicDc(String scheduleId) {
+        String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
+        return queryOneDetail(
+                detailSchedulesSelect
+                        + " WHERE "
+                        + ScheduleIdSupport.LIFTING_ORDER_ERP_INDENT_MATCH
+                        + " AND NVL(o.application, ?) = ?",
+                normalizedScheduleId,
+                normalizedScheduleId,
+                erpProperties.getApplicationCode(),
+                erpProperties.getApplicationCode());
+    }
+
     public LiftingSchedule getScheduleForDcByVehicle(String compactVehicleNo, String scheduleId) {
         String normalizedScheduleId = ScheduleIdSupport.normalize(scheduleId);
         return queryOneDetail(

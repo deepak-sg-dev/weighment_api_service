@@ -65,18 +65,16 @@ public class WeighmentDeliveryController {
 
     @GetMapping(value = "/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> getDeliveryDcPdfByQuery(
-            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
             @RequestParam String scheduleId,
             @RequestParam String orderId) {
-        return pdfResponse(dcPdfService.deliveryPdf(supervisor, scheduleId, orderId));
+        return pdfResponse(dcPdfService.deliveryPdf(scheduleId, orderId));
     }
 
     @GetMapping(value = "/{orderId}/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> getDeliveryDcPdf(
-            @AuthenticationPrincipal AuthenticatedSupervisor supervisor,
             @PathVariable String orderId,
             @RequestParam String scheduleId) {
-        return pdfResponse(dcPdfService.deliveryPdf(supervisor, scheduleId, orderId));
+        return pdfResponse(dcPdfService.deliveryPdf(scheduleId, orderId));
     }
 
     private static ResponseEntity<byte[]> pdfResponse(DcPdfFile file) {

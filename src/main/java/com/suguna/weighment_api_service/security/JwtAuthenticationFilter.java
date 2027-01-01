@@ -39,8 +39,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(
             HttpServletRequest request) {
 
-        return request.getRequestURI()
-                .startsWith("/api/admin");
+        String path = request.getServletPath();
+        if (path == null || path.isBlank()) {
+            path = request.getRequestURI();
+        }
+        if (path.startsWith("/api/admin")) {
+            return true;
+        }
+        return isPublicDcPdf(path);
+    }
+
+    private static boolean isPublicDcPdf(String path) {
+        return path.endsWith("/dc/pdf")
+                && (path.startsWith("/weighment/schedules/")
+                        || path.startsWith("/weighment/deliveries/")
+                        || path.startsWith("/weighment/breeder-culls/schedules/"));
     }
 
     @Override

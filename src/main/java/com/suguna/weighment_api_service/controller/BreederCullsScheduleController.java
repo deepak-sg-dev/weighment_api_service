@@ -122,15 +122,13 @@ public class BreederCullsScheduleController {
     }
 
     @GetMapping(value = "/schedules/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> getLiftingDcPdfByQuery(
-            @AuthenticationPrincipal AuthenticatedSupervisor supervisor, @RequestParam String scheduleId) {
-        return pdfResponse(dcPdfService.breederLiftingPdf(supervisor, scheduleId));
+    public ResponseEntity<byte[]> getLiftingDcPdfByQuery(@RequestParam String scheduleId) {
+        return pdfResponse(dcPdfService.breederLiftingPdf(scheduleId));
     }
 
     @GetMapping(value = "/schedules/{scheduleId}/dc/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> getLiftingDcPdf(
-            @AuthenticationPrincipal AuthenticatedSupervisor supervisor, @PathVariable String scheduleId) {
-        return pdfResponse(dcPdfService.breederLiftingPdf(supervisor, scheduleId));
+    public ResponseEntity<byte[]> getLiftingDcPdf(@PathVariable String scheduleId) {
+        return pdfResponse(dcPdfService.breederLiftingPdf(scheduleId));
     }
 
     private static ResponseEntity<byte[]> pdfResponse(DcPdfFile file) {

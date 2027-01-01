@@ -66,6 +66,11 @@ public class OracleBirdsLiftingScheduleRepository implements ScheduleRepository 
     }
 
     @Override
+    public Optional<LiftingSchedule> findForDcByScheduleId(String scheduleId) {
+        return Optional.ofNullable(scheduleSqlClient.getScheduleForPublicDc(scheduleId));
+    }
+
+    @Override
     public LiftingSchedule save(LiftingSchedule schedule) {
         throw new UnsupportedOperationException("Schedule persistence is handled via Oracle SQL/package operations");
     }

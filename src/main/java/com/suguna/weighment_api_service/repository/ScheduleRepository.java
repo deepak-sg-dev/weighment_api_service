@@ -34,6 +34,9 @@ public interface ScheduleRepository {
 
     Optional<LiftingSchedule> findForDcByScheduleIdAndVehicleNo(String scheduleId, String compactVehicleNo);
 
+    /** Public DC PDF lookup by schedule id only. */
+    Optional<LiftingSchedule> findForDcByScheduleId(String scheduleId);
+
     LiftingSchedule save(LiftingSchedule schedule);
 
     void markDownloaded(String supervisorId, String scheduleId, MarkScheduleDownloadedRequest request);

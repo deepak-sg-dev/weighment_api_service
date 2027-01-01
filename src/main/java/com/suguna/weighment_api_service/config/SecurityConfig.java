@@ -35,6 +35,15 @@ public class SecurityConfig {
             "/actuator/info"
     };
 
+    private static final String[] PUBLIC_DC_PDF_ENDPOINTS = {
+            "/weighment/schedules/dc/pdf",
+            "/weighment/schedules/*/dc/pdf",
+            "/weighment/deliveries/dc/pdf",
+            "/weighment/deliveries/*/dc/pdf",
+            "/weighment/breeder-culls/schedules/dc/pdf",
+            "/weighment/breeder-culls/schedules/*/dc/pdf"
+    };
+
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
 
     public SecurityConfig(
@@ -88,6 +97,9 @@ public class SecurityConfig {
                         .permitAll()
 
                         .requestMatchers(PUBLIC_ENDPOINTS)
+                        .permitAll()
+
+                        .requestMatchers(HttpMethod.GET, PUBLIC_DC_PDF_ENDPOINTS)
                         .permitAll()
 
                         .anyRequest()
